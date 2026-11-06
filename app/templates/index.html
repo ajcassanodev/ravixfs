@@ -8,9 +8,9 @@
   <div class="stand-card rank-{{ s.rank if s.rank <= 3 else 'x' }}">
     <div class="rank-badge">{{ s.rank }}</div>
     <div class="stand-main">
-      <div class="stand-name">{{ s.name }} <span class="move {{ s.move_class }}" title="{{ s.move_title }}">{{ s.move_arrow }}</span></div>
+      <div class="stand-name"><button type="button" class="mlink" data-mid="{{ s.member_id }}">{{ s.name }}</button> <span class="move {{ s.move_class }}" title="{{ s.move_title }}">{{ s.move_arrow }}</span></div>
       <div class="stand-sub">
-        {% if s.behind > 0 %}<span>{{ "%.1f"|format(s.behind) }} behind</span><span> · </span>{% endif %}<span>avg {{ "%.1f"|format(s.avg) }}/wk</span>
+        {% if s.behind > 0 %}<span>{{ "%.1f"|format(s.behind) }} behind</span><span> · </span>{% endif %}<span>avg {{ "%.1f"|format(s.avg) }}/wk</span><span> · </span><span class="bonuschip">★ {{ s.bonus }} BONUS</span>
       </div>
     </div>
     <div class="stand-pts">{{ "%.1f"|format(s.total) }}</div>
@@ -24,9 +24,9 @@
   <div class="stand-card">
     <div class="rank-badge">T</div>
     <div class="stand-main">
-      <div class="stand-name">{{ s.name }} <span class="move {{ s.move_class }}" title="{{ s.move_title }}">{{ s.move_arrow }}</span></div>
+      <div class="stand-name"><button type="button" class="mlink" data-mid="{{ s.member_id }}">{{ s.name }}</button> <span class="move {{ s.move_class }}" title="{{ s.move_title }}">{{ s.move_arrow }}</span></div>
       <div class="stand-sub">
-        {% if s.behind > 0 %}<span>{{ "%.1f"|format(s.behind) }} behind</span><span> · </span>{% endif %}<span>avg {{ "%.1f"|format(s.avg) }}/wk</span>
+        {% if s.behind > 0 %}<span>{{ "%.1f"|format(s.behind) }} behind</span><span> · </span>{% endif %}<span>avg {{ "%.1f"|format(s.avg) }}/wk</span><span> · </span><span class="bonuschip">★ {{ s.bonus }} BONUS</span>
       </div>
     </div>
     <div class="stand-pts">{{ "%.1f"|format(s.total) }}</div>
@@ -47,5 +47,62 @@
 {% endfor %}
 </table>
 <p class="note">Defensive TD points stack on the turnover (pick-6 = 3 + 6 = 9).</p>
+
+<!-- Member popup card: same pattern as the player card. Tapping a member
+     name opens bonus picks, points off bonuses, subs + success rate,
+     best week, and the weekly breakdown. -->
+<div id="mcard-overlay" class="pcard-overlay" hidden>
+  <div class="pcard" role="dialog" aria-modal="true">
+    <button type="button" class="pcard-close" aria-label="Close">&times;</button>
+    <div id="mcard-body"><p class="note">Loading…</p></div>
+  </div>
+</div>
 {% endblock %}
-{% block scripts %}{% include "_ticker_scripts.html" %}{% endblock %}
+{% block scripts %}{% include "_ticker_scripts.html" %}
+<script>
+(function(){
+  var overlay = document.getElementById('mcard-overlay');
+  var body = document.getElementById('mcard-body');
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function close(){ overlay.hidden = true; }
+  overlay.addEventListener('click', function(e){ if (e.target === overlay) close(); });
+  overlay.querySelector('.pcard-close').addEventListener('click', close);
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') close(); });
+  document.querySelectorAll('.mlink').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var mid = btn.getAttribute('data-mid');
+      overlay.hidden = false;
+      body.innerHTML = '<p class="note">Loading…</p>';
+      fetch('/member/' + encodeURIComponent(mid) + '.json')
+        .then(function(r){ if(!r.ok) throw new Error('no data'); return r.json(); })
+        .then(function(d){
+          var subRate = d.subs_used
+            ? d.sub_success_rate + '% (' + d.sub_success + ' of ' + d.subs_used + ')' +
+              (d.sub_washes ? ' · ' + d.sub_washes + ' wash' + (d.sub_washes === 1 ? '' : 'es') : '')
+            : '—';
+          var html = '<h3>' + esc(d.name) + '</h3><p class="note">Season stats</p>' +
+            '<table>' +
+            '<tr><td>Bonus picks earned</td><td><strong>★ ' + d.bonus_earned + '</strong></td></tr>' +
+            '<tr><td>Points off bonuses</td><td><strong>' + d.bonus_points.toFixed(1) + '</strong></td></tr>' +
+            '<tr><td>Subs used</td><td><strong>' + d.subs_used + '</strong></td></tr>' +
+            '<tr><td>Sub success rate</td><td><strong>' + subRate + '</strong></td></tr>' +
+            '<tr><td>Best week</td><td><strong>' + (d.best_week ? 'Week ' + d.best_week + ' · ' + d.best_points.toFixed(1) + ' pts' : '—') + '</strong></td></tr>' +
+            '</table>';
+          var weeks = (d.weeks || []).filter(function(w){ return w.points > 0 || w.subs > 0 || w.bonus_earned > 0; });
+          if (weeks.length) {
+            html += '<h4>Weekly breakdown</h4><table><tr><th>Wk</th><th>Pts</th><th>Base</th><th>Bonus</th><th>★ earned</th><th>Subs</th></tr>';
+            weeks.forEach(function(w){
+              html += '<tr><td>' + w.week + '</td><td>' + w.points.toFixed(1) + '</td><td>' +
+                w.base_points.toFixed(1) + '</td><td>' + w.bonus_points.toFixed(1) + '</td><td>' +
+                w.bonus_earned + '</td><td>' + w.subs + '</td></tr>';
+            });
+            html += '</table>';
+          }
+          body.innerHTML = html;
+        })
+        .catch(function(){ body.innerHTML = '<p class="err">Could not load member data.</p>'; });
+    });
+  });
+})();
+</script>
+{% endblock %}

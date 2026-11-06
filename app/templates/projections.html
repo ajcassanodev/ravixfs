@@ -29,7 +29,7 @@
 {% if picks %}
 <ul>
 {% for p in picks %}
-  <li>{{ p.name }} ({{ p.team }})
+  <li>{{ p.name }} ({{ p.team }}){% if p.is_bonus %} <span class="bonustag">BONUS</span>{% endif %}
     {% if p.started %}<span class="note">· game started, locked in</span>
     {% else %}
     <form method="post" action="/projections/unpick" style="display:inline">
@@ -46,7 +46,7 @@
 {% endfor %}
 </ul>
 {% endif %}
-<p>{{ picks|length }} of 5 picks made{% if picks|length < 5 %} — tap <strong>Pick</strong> on any open player below{% endif %}.</p>
+<p>{{ picks|length }} of {{ cap }} picks made{% if picks|length < cap %} — tap <strong>Pick</strong> on any open player below{% endif %}.{% if cap > 5 %} Bonus slots open: you earned {{ cap - 5 }} extra pick{{ 's' if cap - 5 > 1 else '' }} for this week — they show as BONUS and score like any pick.{% endif %}</p>
 {% endif %}
 
 <form method="get" action="/projections" class="note">
@@ -86,7 +86,7 @@
     <td>{{ "%.1f"|format(r.season_pts) }}</td>
     {% if member %}
     <td>
-      {% if r.state == 'open' and picks|length < 5 %}
+      {% if r.state == 'open' and picks|length < cap %}
       <form method="post" action="/projections/pick" style="margin:0">
         <input type="hidden" name="token" value="{{ token }}">
         <input type="hidden" name="player_id" value="{{ r.player_id }}">

@@ -88,7 +88,43 @@ CREATE TABLE IF NOT EXISTS weekly_picks (
   week         INTEGER NOT NULL,
   submitted_at TEXT NOT NULL,           -- ISO-8601 UTC, enforces lock rule
   source       TEXT NOT NULL DEFAULT 'manual', -- manual | auto (computer-filled)
+  is_bonus     INTEGER NOT NULL DEFAULT 0, -- 1 = spent a bonus-pick grant
   PRIMARY KEY (member_id, season, week, player_id)
+);
+
+-- Bonus picks (Week 10): weekly 2-leg challenge + gamble.
+-- One challenge per week (same for all, drawn at the Tuesday window
+-- open, seeded by week so it is stable); grants are bonus picks earned
+-- in a week, usable the following week only; gambles record the
+-- cash-out / ride choice for a week. Audit events (bonus_earned /
+-- bonus_used) live in audit_events -- no separate bonus ledger.
+CREATE TABLE IF NOT EXISTS bonus_challenges (
+  season     INTEGER NOT NULL,
+  week       INTEGER NOT NULL,
+  kind       TEXT NOT NULL,   -- stat key: tackles | sacks | ...
+  threshold  REAL NOT NULL,
+  label      TEXT NOT NULL,
+  drawn_at   TEXT NOT NULL,
+  PRIMARY KEY (season, week)
+);
+CREATE TABLE IF NOT EXISTS bonus_grants (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  member_id   INTEGER NOT NULL REFERENCES members(id),
+  season      INTEGER NOT NULL,
+  earned_week INTEGER NOT NULL,
+  usable_week INTEGER NOT NULL,
+  leg         TEXT NOT NULL,  -- leg1 | leg2
+  status      TEXT NOT NULL DEFAULT 'available', -- available | used | expired
+  created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bonus_gambles (
+  season     INTEGER NOT NULL,
+  week       INTEGER NOT NULL,
+  member_id  INTEGER NOT NULL,
+  choice     TEXT NOT NULL,   -- cash | ride
+  locked     INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (season, week, member_id)
 );
 
 CREATE TABLE IF NOT EXISTS trades (

@@ -337,6 +337,19 @@ def main(check: bool = False):
         except Exception as exc:
             print(f"weekly audit report skipped: {exc}")
 
+    # ---- Weekly bonus picks: challenge draw + week judging (Week 10) ----
+    # Draws this week's challenge when the window opens (Tuesday) and
+    # judges the just-closed week at the rollover. Both are idempotent
+    # (week-seeded draw, per-week judged marker), so this is a safe
+    # no-op on every other run. Never breaks the poll.
+    if not check:
+        try:
+            sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+            from app import bonus as _bonus
+            print("bonus: " + _bonus.maybe_rollover(con, season))
+        except Exception as exc:
+            print(f"bonus skipped: {exc}")
+
     # ---- CPU auto-pick test members (staging only) ----
     # CPU Random vs CPU Smart: fills their weekly picks Thursdays from
     # 9 AM ET until first kickoff. The module gates on the staging DB

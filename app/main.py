@@ -18,6 +18,7 @@ from . import emailer as _emailer
 from . import matchup
 from . import cpu_picks as _cpu
 from . import audit as _audit
+from . import bonus as _bonus
 from shared import identity as _identity
 
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
@@ -1062,6 +1063,10 @@ def _dashboard_context(con, request):
     now = datetime.now(timezone.utc)
     picks, next_lock = [], None
     try:
+        bonus_map = _bonus.stint_bonus_map(con, mid, season, pick_week)
+    except Exception:
+        bonus_map = {}
+    try:
         _names = {r["player_id"]: r["name"] for r in con.execute(
             "SELECT player_id, name FROM players")}
     except Exception:
@@ -1088,6 +1093,7 @@ def _dashboard_context(con, request):
             "player_id": pid, "points": pts, "status": status, "label": label,
             "chip": scoring.status_chip(prow["status"] if prow else ""),
             "auto": st.get("pick_source") == "auto",
+            "is_bonus": bool(bonus_map.get(pid, False)),
             "subbed_out": not st["active"],
             "out_label": st["sub"]["game_label"] if st["sub"] else None,
             "in_label": (st["opened_by"]["game_label"]
@@ -1203,6 +1209,7 @@ def _dashboard_context(con, request):
         "summary": _scoring_summary(con, mid, season, pick_week),
         "why_changed": _why_changed(con, mid, season, pick_week),
         "receipts": receipts,
+        "bonus": _bonus.bonus_status(con, mid, season, pick_week),
         "next_lock": next_lock[1] if next_lock else None,
         "ticker": _ticker_data(
             con, season,
@@ -1249,6 +1256,7 @@ def dashboard_json(request: Request):
         "trend": ctx["trend"],
         "summary": ctx["summary"],
         "why_changed": ctx["why_changed"],
+        "bonus": ctx["bonus"],
         "next_lock": ctx["next_lock"],
     })
 
@@ -1314,8 +1322,9 @@ def scoring_events_json(request: Request, since: str = ""):
         con.close()
 
 
-def _enrich_table(table_now, table_prev, through_week):
+def _enrich_table(table_now, table_prev, through_week, bonus_counts=None):
     """Standings card dicts: rank, behind-leader, avg/week, weekly movement."""
+    bonus_counts = bonus_counts or {}
     rank_prev = {mid: i + 1 for i, (mid, _, _) in enumerate(table_prev)}
     leader_total = table_now[0][2] if table_now else 0.0
     cards = []
@@ -1338,6 +1347,7 @@ def _enrich_table(table_now, table_prev, through_week):
             move_title = "no change this week"
         cards.append({
             "rank": rank, "name": name, "total": total,
+            "member_id": mid, "bonus": bonus_counts.get(mid, 0),
             "move_class": move_class, "move_arrow": move_arrow,
             "move_title": move_title,
             "behind": round(leader_total - total, 2),
@@ -1358,10 +1368,16 @@ def _standings_context(con, request):
         table_prev, test_prev = scoring.standings(con, season, through_week - 1)
     else:
         table_prev, test_prev = [], []
+    bonus_counts = {}
+    for mid, _, _ in table_now + test_now:
+        try:
+            bonus_counts[mid] = _bonus.season_bonus_earned(con, mid, season)
+        except Exception:
+            bonus_counts[mid] = 0
     return {
         "season": season,
-        "standings": _enrich_table(table_now, table_prev, through_week),
-        "test_cards": _enrich_table(test_now, test_prev, through_week),
+        "standings": _enrich_table(table_now, table_prev, through_week, bonus_counts),
+        "test_cards": _enrich_table(test_now, test_prev, through_week, bonus_counts),
         "ticker": _ticker_data(
             con, season,
             include_test=_is_staging_host(request.headers.get("host", ""))),
@@ -1393,6 +1409,27 @@ def standings_page(request: Request):
     return templates.TemplateResponse(request, "index.html", {
         "request": request, **ctx,
     })
+
+
+@app.get("/member/{member_id}.json")
+def member_card(member_id: int):
+    """Member popup data for the standings page: bonus picks earned,
+    points off bonuses, subs used + success rate, best week, and the
+    weekly breakdown. Follows the player-card popup pattern."""
+    con = _db.connect()
+    m = con.execute(
+        "SELECT id, name FROM members WHERE id = ?", (member_id,)).fetchone()
+    if not m:
+        con.close()
+        raise HTTPException(status_code=404, detail="unknown member")
+    season = _db.current_season(con)
+    wrow = con.execute(
+        "SELECT MAX(week) AS w FROM weekly_stats WHERE season = ?", (season,)
+    ).fetchone()
+    through_week = wrow["w"] or 0
+    stats = _bonus.member_bonus_stats(con, m["id"], season, through_week)
+    con.close()
+    return JSONResponse({"member_id": m["id"], "name": m["name"], **stats})
 
 
 @app.get("/week/{season}/{week}", response_class=HTMLResponse)
@@ -2674,11 +2711,14 @@ def _projections_context(con, request, token="", sort="proj", dir="",
         rows.sort(key=keyfn, reverse=desc)
     if member:
         picks = con.execute(
-            "SELECT wp.player_id, p.name, p.team FROM weekly_picks wp "
+            "SELECT wp.player_id, wp.is_bonus, p.name, p.team FROM weekly_picks wp "
             "JOIN players p ON p.player_id = wp.player_id "
             "WHERE wp.member_id = ? AND wp.season = ? AND wp.week = ?",
             (member["id"], season, week)).fetchall()
         picked_ids = {p["player_id"] for p in picks}
+    # Pick-page cap: 5 base slots + 1 per available bonus grant (max 7).
+    cap = (_bonus.cap_for(con, member["id"], season, week)
+           if member else scoring.WEEKLY_PICKS)
     kos = {r["home_team"]: r["kickoff_utc"] for r in con.execute(
         "SELECT home_team, kickoff_utc FROM games WHERE season=? AND week=?",
         (season, week))}
@@ -2704,11 +2744,12 @@ def _projections_context(con, request, token="", sort="proj", dir="",
         ko = _db.player_kickoff(con, p["player_id"], season, week)
         pick_kos.append({"name": p["name"], "team": p["team"],
                          "player_id": p["player_id"],
+                         "is_bonus": bool(p["is_bonus"]),
                          "started": _ko_started(ko) if ko else False})
     return {
         "season": season, "week": week, "through": through,
         "rows": rows, "member": member,
-        "picks": pick_kos,
+        "picks": pick_kos, "cap": cap,
         "scoring": scoring.scoring_map(con),
         "sort": sort if sort in PROJ_SORTS else "proj",
         "dir": dir if dir in ("asc", "desc") else "",
@@ -2835,13 +2876,17 @@ def projections_pick(request: Request, token: str = Form(""),
         err = "player not found"
     else:
         existing = con.execute(
-            "SELECT player_id FROM weekly_picks WHERE member_id=? AND season=? AND week=?",
+            "SELECT player_id, is_bonus FROM weekly_picks WHERE member_id=? AND season=? AND week=?",
             (m["id"], season, week)).fetchall()
         have = {r["player_id"] for r in existing}
+        base_count = sum(1 for r in existing if not (r["is_bonus"] or 0))
+        cap = _bonus.cap_for(con, m["id"], season, week)
         if prow["player_id"] in have:
             err = f"{prow['name']} is already one of your picks"
-        elif len(have) >= scoring.WEEKLY_PICKS:
-            err = f"you already have {scoring.WEEKLY_PICKS} picks (remove one first)"
+        elif len(have) >= cap:
+            err = (f"you already have {cap} picks (remove one first)"
+                   if cap > scoring.WEEKLY_PICKS else
+                   f"you already have {scoring.WEEKLY_PICKS} picks (remove one first)")
         else:
             ko = _db.player_kickoff(con, prow["player_id"], season, week)
             if ko and _ko_started(ko):
@@ -2849,10 +2894,16 @@ def projections_pick(request: Request, token: str = Form(""),
     if err:
         con.close()
         return _proj_redirect(token, sort, dir, pos, q, notice="err:" + err)
+    # A pick beyond the 5 base slots spends a bonus grant (Week 10+).
+    is_bonus = 1 if base_count >= scoring.WEEKLY_PICKS else 0
+    if is_bonus and _bonus.consume_grant(con, m["id"], season, week) is None:
+        con.close()
+        return _proj_redirect(token, sort, dir, pos, q,
+                              notice="err:no bonus slot open for this pick")
     con.execute(
-        "INSERT INTO weekly_picks (member_id, player_id, season, week, submitted_at) "
-        "VALUES (?,?,?,?,?)",
-        (m["id"], prow["player_id"], season, week, _db.utcnow_iso()))
+        "INSERT INTO weekly_picks (member_id, player_id, season, week, submitted_at, is_bonus) "
+        "VALUES (?,?,?,?,?,?)",
+        (m["id"], prow["player_id"], season, week, _db.utcnow_iso(), is_bonus))
     # Audit: member pick (best-effort; the pick itself already committed below).
     _audit.log(con, season, week, "pick_submitted", "member_pick",
                member_id=m["id"], player_id=prow["player_id"],
@@ -2881,7 +2932,7 @@ def projections_unpick(request: Request, token: str = Form(""),
     season = _db.current_season(con)
     week = _db.current_pick_week(con, season)
     row = con.execute(
-        "SELECT wp.player_id, p.name FROM weekly_picks wp "
+        "SELECT wp.player_id, wp.is_bonus, p.name FROM weekly_picks wp "
         "JOIN players p ON p.player_id = wp.player_id "
         "WHERE wp.member_id=? AND wp.season=? AND wp.week=? AND wp.player_id=?",
         (m["id"], season, week, player_id)).fetchone()
@@ -2896,6 +2947,9 @@ def projections_unpick(request: Request, token: str = Form(""),
     con.execute(
         "DELETE FROM weekly_picks WHERE member_id=? AND season=? AND week=? AND player_id=?",
         (m["id"], season, week, player_id))
+    if row["is_bonus"]:
+        # Unpicking a bonus pick frees its grant for another bonus pick.
+        _bonus.free_grant(con, m["id"], season, week)
     # Audit: pre-kickoff removal. The app has no atomic edit endpoint,
     # so a member "edit" is a remove + submit pair in this log.
     _audit.log(con, season, week, "pick_removed", "member_unpick",
@@ -2906,3 +2960,39 @@ def projections_unpick(request: Request, token: str = Form(""),
     con.close()
     return _proj_redirect(token, sort, dir, pos, q,
                           notice="ok:removed " + row["name"])
+
+
+@app.post("/submit/{token}/gamble")
+def gamble_choice(request: Request, token: str, choice: str = Form("")):
+    """Bonus-picks gamble: after banking Leg 1, CASH OUT (keep 1 bonus
+    pick, guaranteed) or RIDE (2 if you beat CPU Smart, 0 if you don't).
+
+    Default is cash out; the choice stays changeable until the final
+    window's kickoff. JSON when the dashboard's fetch asks for it,
+    otherwise a redirect back to the dashboard (plain-form fallback).
+    """
+    con = _db.connect()
+    m = con.execute("SELECT * FROM members WHERE pick_token = ?",
+                    (token,)).fetchone()
+    if not m:
+        con.close()
+        raise HTTPException(404, "bad pick link")
+    if dict(m).get("is_active", 1) == 0:
+        con.close()
+        raise HTTPException(404, "account deactivated")
+    season = _db.current_season(con)
+    week = _db.current_pick_week(con, season)
+    banked, _, _ = _bonus.leg1_banked(con, m["id"], season, week)
+    if not banked:
+        con.close()
+        return JSONResponse({"ok": False, "error": "Leg 1 not banked yet"},
+                            status_code=400)
+    ok, reason = _bonus.set_gamble(con, m["id"], season, week, choice)
+    if not ok:
+        con.close()
+        return JSONResponse({"ok": False, "error": reason}, status_code=400)
+    status = _bonus.bonus_status(con, m["id"], season, week)
+    con.close()
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"ok": True, "choice": choice, "bonus": status})
+    return RedirectResponse("/", status_code=303)

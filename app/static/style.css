@@ -448,3 +448,36 @@ a.upcoming{opacity:.75;font-style:italic}
 .pcard label.opt{display:block;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:6px 0;font-size:.9rem}
 .pcard label.opt small{display:block;color:var(--muted);font-size:.78rem;margin-top:2px}
 .pcard input[type="text"],.pcard input[type="number"]{background:var(--bg2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:9px 10px;font-size:.9rem}
+
+/* Bonus picks (Week 10, 2026-11-06.1) */
+.bonuschip{display:inline-block;font-size:.68rem;font-weight:800;letter-spacing:.06em;color:var(--gold);background:rgba(245,196,81,.12);border:1px solid rgba(245,196,81,.35);padding:2px 8px;border-radius:999px;white-space:nowrap}
+.bonustag{display:inline-block;font-size:.62rem;font-weight:700;letter-spacing:.08em;padding:3px 8px;border-radius:5px;background:rgba(245,196,81,.12);color:var(--gold);white-space:nowrap}
+.dash-pick.bonus-pick{border:1px dashed rgba(245,196,81,.55);border-radius:10px}
+.mlink{background:none;border:none;padding:0;font:inherit;font-weight:700;color:inherit;cursor:pointer;text-align:left}
+.mlink:hover{color:var(--gold);text-decoration:underline}
+.bonus-block{margin:2px 0 12px}
+.bonus-banner{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;background:rgba(245,196,81,.08);border:1px solid rgba(245,196,81,.35);border-radius:10px;padding:10px 12px}
+.bonus-eyebrow{font-size:.62rem;font-weight:800;letter-spacing:.12em;color:var(--gold)}
+.bonus-challenge{font-weight:700}
+.bonus-pct{margin-left:auto;font-weight:700;color:var(--gold);font-variant-numeric:tabular-nums}
+.bonus-pct .est{font-size:.72rem;color:var(--muted);font-weight:400}
+.bonus-track{display:flex;gap:10px;margin-top:8px;flex-wrap:wrap}
+.bonus-leg{flex:1;min-width:220px;display:flex;align-items:center;gap:8px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:.88rem}
+.bonus-leg.banked{border-color:var(--gold);background:rgba(245,196,81,.1)}
+.bonus-milestone{color:var(--muted)}
+.bonus-leg.banked .bonus-milestone{color:var(--gold)}
+.bonus-legname{font-weight:600}
+.bonus-state{margin-left:auto;font-weight:700;color:var(--gold);font-size:.82rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+@keyframes bank-flash{0%{box-shadow:0 0 0 0 rgba(245,196,81,.7)}25%{box-shadow:0 0 22px 6px rgba(245,196,81,.45)}100%{box-shadow:0 0 0 0 rgba(245,196,81,0)}}
+.bank-flash{animation:bank-flash 3s ease-out}
+.gamble-banner{margin-top:8px;border:1px solid var(--gold);border-radius:10px;padding:12px;background:rgba(245,196,81,.06);animation:gamble-glow 3.2s ease-in-out infinite}
+@keyframes gamble-glow{0%,100%{box-shadow:0 0 0 0 rgba(245,196,81,.12)}50%{box-shadow:0 0 16px 3px rgba(245,196,81,.28)}}
+.gamble-text{font-size:.92rem}
+.gamble-btns{display:flex;gap:8px;margin-top:10px}
+.gamble-btns form{margin:0}
+.gamble-btns button{min-height:40px;padding:8px 18px;border-radius:8px;border:1px solid var(--line);background:var(--bg2);color:var(--text);font-family:'Space Grotesk',sans-serif;font-weight:700;cursor:pointer}
+.gamble-btns button.gamble-picked{background:var(--gold);border-color:var(--gold);color:#141414}
+.gamble-err{color:#ff8a8a;margin:8px 0 0}
+.bonus-payoff{margin:8px 0 0}
+.bonus-payoff-line{margin:8px 0 0}
+.why-bonus{color:var(--gold);background:rgba(245,196,81,.14)}

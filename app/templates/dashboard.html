@@ -41,6 +41,58 @@
 
   <div class="dash-card">
     <div class="dash-cardt">MY PICKS — WEEK {{ week }} <span class="subdashes">{% for i in range(2) %}<span class="subdash{% if i < subs_left %} lit{% endif %}"></span>{% endfor %}<span class="subcount">{% if subs_left %}{{ subs_left }} SUB{% if subs_left > 1 %}S{% endif %} LEFT{% else %}NO SUBS LEFT{% endif %}</span></span> <a href="/projections" class="dash-edit" title="Edit picks on the projections page" aria-label="Edit picks">✎</a> <a href="/history" class="dash-edit" title="Pick history with lock receipts" aria-label="Pick history">History</a></div>
+    {% if bonus %}
+    <!-- Bonus picks (Week 10): challenge banner + Checkpoint track + gamble.
+         Re-rendered by the 60s poll from /dashboard.json (renderBonus). -->
+    <div class="bonus-block" id="bonus-block" data-banked="{% if bonus.leg1.banked %}1{% else %}0{% endif %}">
+      <div class="bonus-banner">
+        <span class="bonus-eyebrow">WEEK {{ week }} CHALLENGE · LEG 1</span>
+        <span class="bonus-challenge">{{ bonus.challenge.label }}</span>
+        <span class="bonus-pct" id="bonus-leg1pct">{% if bonus.leg1.banked %}BANKED ✓{% else %}{{ bonus.leg1.pct }}% <span class="est">est.</span>{% endif %}</span>
+      </div>
+      <div class="bonus-track" id="bonus-track">
+        <div class="bonus-leg{% if bonus.leg1.banked %} banked{% endif %}" id="bonus-leg1">
+          <span class="bonus-milestone">◆</span>
+          <span class="bonus-legname">Leg 1 — {{ bonus.challenge.label }}</span>
+          <span class="bonus-state">{% if bonus.leg1.banked %}BANKED{% if bonus.leg1.hit_player %} · {{ bonus.leg1.hit_player }}{% endif %} ✓{% else %}{{ bonus.leg1.pct }}% est.{% endif %}</span>
+        </div>
+        <div class="bonus-leg" id="bonus-leg2">
+          <span class="bonus-milestone">◆</span>
+          <span class="bonus-legname">Leg 2 — Beat CPU Smart</span>
+          <span class="bonus-state">{{ "%.1f"|format(bonus.leg2.mine) }} vs {{ "%.1f"|format(bonus.leg2.smart) }} · {{ bonus.leg2.pct }}% est.</span>
+        </div>
+      </div>
+      {% if bonus.gamble.can_choose %}
+      <div class="gamble-banner" id="gamble-banner">
+        <div class="gamble-text">
+          <b>You banked Leg 1!</b>
+          {% if bonus.gamble.choice == 'ride' %}
+          You're riding — beat CPU Smart for <b>2 bonus picks</b>, or take <b>0</b>.
+          {% elif bonus.gamble.choice == 'cash' %}
+          Cashed out — <b>1 bonus pick</b> banked for Week {{ bonus.usable_week }}.
+          {% else %}
+          Cash out now for <b>1 bonus pick</b>, guaranteed — or ride it: beat CPU Smart and take <b>2</b>, lose and take <b>0</b>.
+          {% endif %}
+          <span class="note">Locks {{ bonus.gamble.lock_label }}. Default is cash out.</span>
+        </div>
+        <div class="gamble-btns">
+          <form method="post" action="/submit/{{ token }}/gamble" class="gamble-form">
+            <input type="hidden" name="choice" value="cash">
+            <button type="submit" class="{% if bonus.gamble.choice == 'cash' or not bonus.gamble.choice %}gamble-picked{% endif %}">Cash Out</button>
+          </form>
+          <form method="post" action="/submit/{{ token }}/gamble" class="gamble-form">
+            <input type="hidden" name="choice" value="ride">
+            <button type="submit" class="{% if bonus.gamble.choice == 'ride' %}gamble-picked{% endif %}">Ride it</button>
+          </form>
+        </div>
+        <p class="gamble-err" id="gamble-err" hidden></p>
+      </div>
+      {% elif bonus.leg1.banked %}
+      <p class="note bonus-payoff-line">Leg 1 banked — gamble locked {{ bonus.gamble.lock_label }} ({{ bonus.gamble.choice or 'cash out (default)' }}).</p>
+      {% endif %}
+      <p class="note bonus-payoff" id="bonus-payoff">Projected for Week {{ bonus.usable_week }}: <b>{{ bonus.projected_next }} bonus pick{{ 's' if bonus.projected_next != 1 else '' }}</b>{% if bonus.available %} · {{ bonus.available }} bonus slot{{ 's' if bonus.available != 1 else '' }} open this week — pick-page cap is {{ 5 + bonus.available }}{% endif %}</p>
+    </div>
+    {% endif %}
     {% if request.query_params.get('subbed') %}
     <p class="ok">Substitution saved — the new player's points count from the moment he entered.</p>
     {% elif request.query_params.get('suberr') %}
@@ -50,10 +102,10 @@
     <div class="subhist">{% for s in subs %}<div><b>{{ s.label }}</b> — {{ s.in_name }} in for {{ s.out_name }} (banked {{ "%.1f"|format(s.banked) }})</div>{% endfor %}</div>
     {% endif %}
     {% for p in picks %}
-    <div class="dash-pick{% if p.subbed_out %} subbed{% endif %}" data-idx="{{ loop.index0 }}">
+    <div class="dash-pick{% if p.subbed_out %} subbed{% endif %}{% if p.is_bonus %} bonus-pick{% endif %}" data-idx="{{ loop.index0 }}">
       <div class="pick-main">
         <span class="dash-pname">{{ p.name }}</span>
-        <span class="dash-team">{{ p.team }}</span>{% if p.chip %}<span class="pstatus ps-{{ p.chip.kind }}">{{ p.chip.label }}</span>{% endif %}{% if p.auto %}<span class="autotag">AUTO</span>{% endif %}
+        <span class="dash-team">{{ p.team }}</span>{% if p.chip %}<span class="pstatus ps-{{ p.chip.kind }}">{{ p.chip.label }}</span>{% endif %}{% if p.auto %}<span class="autotag">AUTO</span>{% endif %}{% if p.is_bonus %}<span class="bonustag">BONUS</span>{% endif %}
         <span class="dash-pright">{% if p.subbed_out %}<span class="subtag">OUT</span>{% else %}<span class="gstatus g-{{ p.status }}">{{ p.label }}</span>{% endif %}<span class="dash-ppts" data-v="{{ p.points }}">{{ "%.1f"|format(p.points) }}</span>{% if p.can_sub %}<a class="subbtn" href="/submit/{{ token }}/sub?out={{ p.player_id }}">SUB</a>{% endif %}</span>
       </div>
     </div>
@@ -246,6 +298,97 @@
   }
   renderTrend({{ trend|tojson }}, {{ 'true' if week_live else 'false' }});
 
+  /* Bonus picks (Week 10): re-render the bonus block from /dashboard.json
+     when anything changes; flash the Leg 1 milestone once (~3s) when it
+     banks, then stay quiet (a localStorage key, one celebration per week).
+     Gamble buttons post by fetch and refresh in place; if the fetch
+     fails the plain form submit runs instead. */
+  var bonusEl = document.getElementById('bonus-block');
+  var bonusSeenKey = 'bonus-bank-seen-' + pageWeek;
+  var gambleToken = {{ token|tojson }};
+  var lastBonusJson = bonusEl ? JSON.stringify({{ bonus|tojson }}) : '';
+  function flashBank() {
+    var leg = document.getElementById('bonus-leg1');
+    if (!leg) return;
+    leg.classList.add('bank-flash');
+    setTimeout(function () { leg.classList.remove('bank-flash'); }, 3200);
+  }
+  if (bonusEl && bonusEl.getAttribute('data-banked') === '1' &&
+      window.localStorage && !window.localStorage.getItem(bonusSeenKey)) {
+    window.localStorage.setItem(bonusSeenKey, '1');
+    flashBank();
+  }
+  function renderBonus(b) {
+    if (!bonusEl || !b) return;
+    var j = JSON.stringify(b);
+    if (j === lastBonusJson) return;
+    var wasBanked = bonusEl.getAttribute('data-banked') === '1';
+    lastBonusJson = j;
+    var leg1State = b.leg1.banked
+      ? 'BANKED' + (b.leg1.hit_player ? ' · ' + esc(b.leg1.hit_player) : '') + ' ✓'
+      : b.leg1.pct + '% est.';
+    var html = '<div class="bonus-banner">' +
+      '<span class="bonus-eyebrow">WEEK ' + pageWeek + ' CHALLENGE · LEG 1</span>' +
+      '<span class="bonus-challenge">' + esc(b.challenge.label) + '</span>' +
+      '<span class="bonus-pct">' + (b.leg1.banked ? 'BANKED ✓' : b.leg1.pct + '% <span class="est">est.</span>') + '</span></div>' +
+      '<div class="bonus-track"><div class="bonus-leg' + (b.leg1.banked ? ' banked' : '') + '" id="bonus-leg1">' +
+      '<span class="bonus-milestone">◆</span><span class="bonus-legname">Leg 1 — ' + esc(b.challenge.label) + '</span>' +
+      '<span class="bonus-state">' + leg1State + '</span></div>' +
+      '<div class="bonus-leg" id="bonus-leg2"><span class="bonus-milestone">◆</span>' +
+      '<span class="bonus-legname">Leg 2 — Beat CPU Smart</span>' +
+      '<span class="bonus-state">' + b.leg2.mine.toFixed(1) + ' vs ' + b.leg2.smart.toFixed(1) +
+      ' · ' + b.leg2.pct + '% est.</span></div></div>';
+    if (b.gamble.can_choose) {
+      var gtext = b.gamble.choice === 'ride'
+        ? "You're riding — beat CPU Smart for <b>2 bonus picks</b>, or take <b>0</b>."
+        : b.gamble.choice === 'cash'
+        ? 'Cashed out — <b>1 bonus pick</b> banked for Week ' + b.usable_week + '.'
+        : 'Cash out now for <b>1 bonus pick</b>, guaranteed — or ride it: beat CPU Smart and take <b>2</b>, lose and take <b>0</b>.';
+      html += '<div class="gamble-banner"><div class="gamble-text"><b>You banked Leg 1!</b> ' + gtext +
+        ' <span class="note">Locks ' + esc(b.gamble.lock_label) + '. Default is cash out.</span></div>' +
+        '<div class="gamble-btns">' +
+        '<form method="post" action="/submit/' + esc(gambleToken) + '/gamble" class="gamble-form">' +
+        '<input type="hidden" name="choice" value="cash">' +
+        '<button type="submit" class="' + (b.gamble.choice === 'cash' || !b.gamble.choice ? 'gamble-picked' : '') + '">Cash Out</button></form>' +
+        '<form method="post" action="/submit/' + esc(gambleToken) + '/gamble" class="gamble-form">' +
+        '<input type="hidden" name="choice" value="ride">' +
+        '<button type="submit" class="' + (b.gamble.choice === 'ride' ? 'gamble-picked' : '') + '">Ride it</button></form>' +
+        '</div><p class="gamble-err" id="gamble-err" hidden></p></div>';
+    } else if (b.leg1.banked) {
+      html += '<p class="note bonus-payoff-line">Leg 1 banked — gamble locked ' +
+        esc(b.gamble.lock_label) + ' (' + esc(b.gamble.choice || 'cash out (default)') + ').</p>';
+    }
+    html += '<p class="note bonus-payoff">Projected for Week ' + b.usable_week + ': <b>' +
+      b.projected_next + ' bonus pick' + (b.projected_next === 1 ? '' : 's') + '</b>' +
+      (b.available ? ' · ' + b.available + ' bonus slot' + (b.available === 1 ? '' : 's') +
+        ' open this week — pick-page cap is ' + (5 + b.available) : '') + '</p>';
+    bonusEl.innerHTML = html;
+    bonusEl.setAttribute('data-banked', b.leg1.banked ? '1' : '0');
+    if (b.leg1.banked && !wasBanked) {
+      if (window.localStorage) window.localStorage.setItem(bonusSeenKey, '1');
+      flashBank();
+    }
+  }
+  if (bonusEl) {
+    bonusEl.addEventListener('submit', function (e) {
+      var form = e.target;
+      if (!form.classList || !form.classList.contains('gamble-form')) return;
+      e.preventDefault();
+      fetch(form.action, {method: 'POST', body: new FormData(form),
+        headers: {'Accept': 'application/json'}})
+        .then(function (r) { return r.json().then(function (d) { return {ok: r.ok, d: d}; }); })
+        .then(function (res) {
+          if (!res.ok) {
+            var err = document.getElementById('gamble-err');
+            if (err) { err.textContent = (res.d && res.d.error) || 'Could not save that choice.'; err.hidden = false; }
+            return;
+          }
+          pollDash();
+        })
+        .catch(function () { form.submit(); });
+    });
+  }
+
   /* Live dashboard refresh: poll /dashboard.json every 60s and update the
      numbers in place (gold pulse + count-up on changes, same as the ticker).
      Skips polling while the tab is hidden; reloads once if the week rolls
@@ -385,6 +528,8 @@
     }
 
     renderTrend(d.trend || [], !!d.week_live);
+
+    if (d.bonus) renderBonus(d.bonus);
   }
 
   function pollDash() {

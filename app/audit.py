@@ -206,6 +206,26 @@ def format_event(ev, names=None):
         extra = f" (edge {edge:.1f})" if isinstance(edge, (int, float)) else ""
         return {"text": f"Smart re-pick: {out} → {name}{extra}",
                 "points": "0.0", "tag": "SUB"}
+    if kind == "bonus_earned":
+        n = detail.get("grants", 0)
+        legs = []
+        if detail.get("leg1"):
+            legs.append("Leg 1")
+        if detail.get("leg2"):
+            legs.append("Leg 2")
+        if detail.get("gamble") == "ride" and not detail.get("leg2") and detail.get("leg1"):
+            return {"text": "Bonus: rode Leg 1 and lost — 0 bonus picks",
+                    "points": "0.0", "tag": "BONUS"}
+        usable = detail.get("usable_week")
+        where = f" for Week {usable}" if usable else ""
+        return {"text": f"Bonus earned: {' + '.join(legs) or '—'} "
+                        f"→ {n} bonus pick{'s' if n != 1 else ''}{where}",
+                "points": f"+{n}" if n else "0.0", "tag": "BONUS"}
+    if kind == "bonus_used":
+        if detail.get("freed"):
+            return {"text": "Bonus pick freed — slot open again",
+                    "points": "0.0", "tag": "BONUS"}
+        return {"text": "Bonus pick used", "points": "0.0", "tag": "BONUS"}
     if kind == "admin_action":
         action = detail.get("action", ev.get("cause") or "admin")
         if action == "scoring_change" and detail.get("stat_key") is not None:

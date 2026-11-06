@@ -62,7 +62,15 @@ def _migrate(con) -> None:
     wp_cols = {r["name"] for r in con.execute("PRAGMA table_info(weekly_picks)")}
     if "source" not in wp_cols:
         con.execute("ALTER TABLE weekly_picks ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'")
+    if "is_bonus" not in wp_cols:
+        # Week 10 bonus picks: 1 = this pick spent a bonus-pick grant.
+        con.execute("ALTER TABLE weekly_picks ADD COLUMN is_bonus INTEGER NOT NULL DEFAULT 0")
     con.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+    try:
+        from . import bonus as _bonus
+    except ImportError:  # top-level import (tests)
+        import bonus as _bonus
+    _bonus.ensure_tables(con)
 
 
 def utcnow_iso() -> str:

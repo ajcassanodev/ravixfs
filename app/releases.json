@@ -1,5 +1,19 @@
 [
  {
+  "date": "2026-11-06",
+  "version": "2026-11-06.1",
+  "title": "Bonus picks for Week 10: the 2-leg challenge + gamble",
+  "notes": [
+   "Every week has one challenge, the same for every member, drawn when the Tuesday pick window opens — one of your 5 base picks has to hit the number (10+/15+ tackles, 2+/3+ sacks, 1+ forced fumble, interception, recovery, or defensive TD)",
+   "Leg 2: beat CPU Smart's weekly total and earn a second bonus pick. Tie earns nothing, and bonus picks never count toward either leg",
+   "Bank Leg 1 and choose: Cash Out keeps 1 bonus pick guaranteed, or Ride it for 2 if you beat Smart and 0 if you don't. Default is cash out; the choice locks at the final kickoff (MNF)",
+   "Bonus picks are usable the following week only — the pick-page cap rises 5 to 6 (1 earned) or 7 (2 earned). Bonus slots are dashed gold, tagged BONUS, and score like any pick; unused ones expire",
+   "The dashboard shows the live challenge with per-leg % chances (estimates), a Checkpoint track, and the gamble banner with a slow glow while the choice sits unmade; Leg 1 banking flashes once",
+   "Standings rows carry a gold bonus chip (season bonus picks earned); tapping a member opens their card — bonus earned, points off bonuses, subs used with success rate, best week, weekly breakdown",
+   "Bonus earns and uses are written to the audit log (bonus_earned / bonus_used), so the why-my-score-changed view explains them"
+  ]
+ },
+ {
   "date": "2026-10-30",
   "version": "2026-10-30.4",
   "title": "Weekly audit digest: every week's audit log, emailed to the Ravix inbox",
