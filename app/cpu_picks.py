@@ -25,11 +25,18 @@ import secrets
 from datetime import datetime, time as dtime, timezone, timedelta
 from zoneinfo import ZoneInfo
 
-from . import db as _db
-from . import gamestate as _gamestate
-from . import matchup as _matchup
-from . import scoring as _scoring
-from . import audit as _audit
+try:  # package import (app runtime) vs top-level (unit tests)
+    from . import db as _db
+    from . import gamestate as _gamestate
+    from . import matchup as _matchup
+    from . import scoring as _scoring
+    from . import audit as _audit
+except ImportError:  # pragma: no cover - test path
+    import db as _db
+    import gamestate as _gamestate
+    import matchup as _matchup
+    import scoring as _scoring
+    import audit as _audit
 
 ET = ZoneInfo("America/New_York")
 CPU_MEMBERS = (("CPU Random", "random"), ("CPU Smart", "smart"))
@@ -87,13 +94,16 @@ def random_picks(con, season: int, week: int, n: int = PICKS_PER_WEEK):
 
 
 def smart_picks(con, season: int, week: int, n: int = PICKS_PER_WEEK):
-    """Top-n by matchup-adjusted projection; skips bye + non-active."""
+    """Top-n by matchup-adjusted projection; skips bye + non-active,
+    plus stale players (recency guard)."""
     rows = _scoring.projections(con, season, week - 1)
     _matchup.annotate_rows(con, season, week, week - 1, rows,
                            _scoring.scoring_map(con))
+    last_weeks = _last_game_weeks(con, season, week)
     elig = [r for r in rows
             if r.get("opponent")
-            and (not r["status"] or r["status"].upper() == "ACT")]
+            and (not r["status"] or r["status"].upper() == "ACT")
+            and not _is_stale(last_weeks.get(r["player_id"]), week)]
     elig.sort(key=lambda r: (-r["adj_pts"], -r["proj_pts"], r["name"]))
     return [r["player_id"] for r in elig[:n]]
 
@@ -342,6 +352,15 @@ def run_member_auto_picks(con, season: int, now_et: datetime = None) -> str:
 #     only when the replacement leads by SMART_SUB_MARGIN (1.0) or
 #     more, so it never churns subs on noise. Banked points stay either
 #     way, so only the future matters.
+#   - Dead slot (Week 10): a live pick still on 0 points at/after
+#     halftime is treated as having 0 projected remaining, so a
+#     same-window live replacement whose remaining clears the margin
+#     takes the slot. The live-points read lags the Tank01 refresh by
+#     up to one poller cycle; that is fine at halftime granularity.
+#   - Recency guard (Week 10): a player whose last recorded game is
+#     more than 2 weeks back never enters the pool — not at the
+#     Thursday fill, not as a re-pick candidate. Roster status never
+#     flagged the Week 9 Hufanga scratch; recency does.
 #
 # Member rules are mirrored exactly: 2 subs per week, same kickoff
 # window (exact kickoff equality, as the member rule enforces), both
@@ -358,6 +377,50 @@ MARGIN_FLOOR, MARGIN_CEIL = 0.5, 2.0
 MAX_STEP = 0.25
 LEARN_RATE = 0.5
 _GAME_LEN_HOURS = 3.25
+# A live pick still scoreless once the game is this far along is a dead
+# slot: nothing left to protect, so only the replacement's remaining
+# points have to clear the margin.
+DEAD_SLOT_MIN_PROGRESS = 0.5
+# A player whose last recorded game is more than this many weeks back
+# is stale (see the recency guard below).
+STALE_WEEKS = 2
+
+
+def _is_stale(last_game_week, current_week) -> bool:
+    """Pure: True when the last recorded game is more than STALE_WEEKS back.
+
+    A single bye week (last game 1-2 weeks back) is fine. None (no
+    recorded game this season) is not stale: the guard fires on
+    evidence of absence, never on missing data.
+    """
+    if last_game_week is None:
+        return False
+    try:
+        return int(last_game_week) < int(current_week) - STALE_WEEKS
+    except Exception:
+        return False
+
+
+def _last_game_weeks(con, season: int, week: int) -> dict:
+    """{player_id: last week with a recorded game} for the season.
+
+    One query: weekly_stats for the season UNION live_stats for the
+    current week (live_stats only ever holds the in-progress week).
+    Never raises: returns {} when either table is missing.
+    """
+    try:
+        rows = con.execute(
+            "SELECT player_id, MAX(w) AS last_w FROM ("
+            "  SELECT player_id, week AS w FROM weekly_stats "
+            "  WHERE season = ? "
+            "  UNION ALL "
+            "  SELECT player_id, week AS w FROM live_stats "
+            "  WHERE season = ? AND week = ?"
+            ") GROUP BY player_id",
+            (season, season, week)).fetchall()
+        return {r["player_id"]: r["last_w"] for r in rows}
+    except Exception:
+        return {}
 
 
 def _smart_id(con):
@@ -464,7 +527,7 @@ def _game_progress(team, states, kickoff_utc, now_utc):
 
 
 def _repick_choice(out_pid, out_status, out_ko, out_adj, rows, seen,
-                   unstarted, now_utc, margin=DEFAULT_MARGIN):
+                   unstarted, now_utc, margin=DEFAULT_MARGIN, stale=None):
     """(replacement_id, predicted_edge, gated) for a Smart pick, or
     (None, None, False) to stand pat.
 
@@ -477,7 +540,7 @@ def _repick_choice(out_pid, out_status, out_ko, out_adj, rows, seen,
     is NOT a margin judgment (gated=False). An active pick moves
     only when the best available player's Adj beats its own by the
     margin (gated=True). Candidates must be ACT, have an opponent,
-    and not already be in the lineup."""
+    not already be in the lineup, and not be stale (recency guard)."""
     kdt = _parse_ko(out_ko)
     if kdt is not None and kdt <= now_utc:
         return None, None, False
@@ -486,6 +549,7 @@ def _repick_choice(out_pid, out_status, out_ko, out_adj, rows, seen,
     cands = [r for r in rows
              if r["player_id"] not in seen
              and r["player_id"] in unstarted
+             and r["player_id"] not in (stale or ())
              and r.get("opponent")
              and (r["status"] or "").upper() == "ACT"]
     if not cands:
@@ -541,6 +605,9 @@ def run_smart_subs(con, season: int, now_et: datetime = None) -> str:
         if kdt is not None and kdt > now_utc:
             unstarted.add(pid)
     adj = {r["player_id"]: r for r in rows}
+    last_weeks = _last_game_weeks(con, season, week)
+    stale = {pid for pid, lw in last_weeks.items()
+             if _is_stale(lw, week)}
     edited = []
     for s in stints:
         if not s["active"]:
@@ -554,7 +621,7 @@ def run_smart_subs(con, season: int, now_et: datetime = None) -> str:
         new_pid, edge, gated = _repick_choice(
             pid, status, _ko(pid),
             out_row["adj_pts"] if out_row else None,
-            rows, seen, unstarted, now_utc, margin)
+            rows, seen, unstarted, now_utc, margin, stale)
         if new_pid is None:
             continue
         new_name = adj[new_pid]["name"] if new_pid in adj else new_pid
@@ -610,6 +677,22 @@ def run_smart_subs(con, season: int, now_et: datetime = None) -> str:
         if prog_out is None:
             continue
         rem_out = out_row["adj_pts"] * (1.0 - prog_out)
+        # Dead slot: still scoreless at/after halftime, so there is
+        # nothing left to protect — treat the remaining as 0 and let
+        # any same-window live replacement whose remaining clears the
+        # margin take the slot. The live-points read lags the Tank01
+        # refresh by up to one poller cycle; at halftime granularity
+        # that lag is acceptable, and the 1.0 bar still applies.
+        dead = False
+        if prog_out >= DEAD_SLOT_MIN_PROGRESS:
+            try:
+                pts_out, _ = _scoring.player_week_points(
+                    con, s["player_id"], season, week)
+            except Exception:
+                pts_out = None
+            if pts_out == 0.0:
+                dead = True
+                rem_out = 0.0
         for r in rows:
             if r["player_id"] in seen:
                 continue
@@ -630,10 +713,10 @@ def run_smart_subs(con, season: int, now_et: datetime = None) -> str:
             edge = rem_in - rem_out
             if edge >= margin and (best is None
                                    or edge > best[0]):
-                best = (edge, s, r, label)
+                best = (edge, s, r, label, dead)
     if best is None:
         return f"smart subs week {week}: no move{edit_note}"
-    edge, out_stint, in_row, label = best
+    edge, out_stint, in_row, label, dead = best
     _, out_stats = _scoring.player_week_points(
         con, out_stint["player_id"], season, week)
     _, in_stats = _scoring.player_week_points(
@@ -651,7 +734,8 @@ def run_smart_subs(con, season: int, now_et: datetime = None) -> str:
         "out_player_id, in_player_id, detail, created_at) "
         "VALUES (?,?,?,'applied',?,?,?,?)",
         (mid, season, week, out_stint["player_id"], in_row["player_id"],
-         f"cpu-smart edge {edge:.1f}", _db.utcnow_iso()))
+         f"cpu-smart edge {edge:.1f}" + (" (dead slot)" if dead else ""),
+         _db.utcnow_iso()))
     _log_decision(con, mid, season, week, "sub",
                   out_stint["player_id"], in_row["player_id"], edge, True)
     # Audit: Smart live sub, as the member pair (links weekly_subs row).
@@ -668,7 +752,8 @@ def run_smart_subs(con, season: int, now_et: datetime = None) -> str:
                        "edge": edge})
     con.commit()
     msg = (f"smart subs week {week}: {out_stint['name']} -> "
-           f"{in_row['name']} (edge {edge:.1f})")
+           f"{in_row['name']} (edge {edge:.1f}"
+           f"{', dead slot' if dead else ''})")
     return msg + edit_note
 
 

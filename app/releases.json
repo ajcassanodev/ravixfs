@@ -1,5 +1,16 @@
 [
  {
+  "date": "2026-11-10",
+  "version": "2026-11-10.1",
+  "title": "CPU Smart gets sharper: recency guard + dead-slot subs",
+  "notes": [
+   "Smart no longer picks a player who hasn't played in 2+ weeks — a stale star on season averages can't take a slot (a single bye week is fine)",
+   "A Smart pick still scoreless at halftime is treated as a dead slot: Smart swaps in the best live same-window replacement when its remaining projection clears the bar",
+   "Same limits as always: 2 subs a week, same kickoff window, no re-entry, at most one sub per poller cycle",
+   "Every dead-slot swap is logged, so the learning loop finally has decisions to learn from and the margin can start tuning"
+  ]
+ },
+ {
   "date": "2026-11-06",
   "version": "2026-11-06.1",
   "title": "Bonus picks for Week 10: the 2-leg challenge + gamble",
