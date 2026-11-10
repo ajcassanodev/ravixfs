@@ -115,6 +115,21 @@
   </div>
 
   <div class="dash-card">
+    <div class="dash-cardt">VS CPU SMART</div>
+    {% if vs_cpu and vs_cpu.is_smart %}
+    <p class="note">House benchmark — no record of its own. You set the bar the league chases.</p>
+    {% elif vs_cpu and vs_cpu.opted_in %}
+    <p class="vs-cpu-record">{{ vs_cpu.record_line }}</p>
+    <p class="note">Recording since Week {{ vs_cpu.opt_in_week }} · each week's base score vs CPU Smart's — higher is a win, a tie goes in the Ties column and doesn't break your streak.</p>
+    {% else %}
+    <p><b>Accept the challenge?</b> Each week your base score is matched against CPU Smart's. Win, lose, or tie — your record is tracked from the week you join. No backfill.</p>
+    <form method="post" action="/submit/{{ token }}/vs-cpu-opt-in">
+      <button type="submit">Accept the challenge</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <div class="dash-card">
     <div class="dash-cardt">WHY MY SCORE CHANGED — WEEK {{ week }}</div>
     <div id="why-rows">
     {% for e in why_changed %}

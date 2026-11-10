@@ -59,6 +59,11 @@ def _migrate(con) -> None:
         # Deactivated members are hidden from standings/ticker, get no
         # reminders, and can't pick or sub. History stays in the record.
         con.execute("ALTER TABLE members ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
+    if "vs_cpu_opt_in_week" not in cols:
+        # Vs-CPU tracker (Week 10): the pick week the member accepted
+        # the CPU Smart challenge. NULL = not opted in; the record
+        # counts from this week onward, no backfill.
+        con.execute("ALTER TABLE members ADD COLUMN vs_cpu_opt_in_week INTEGER")
     wp_cols = {r["name"] for r in con.execute("PRAGMA table_info(weekly_picks)")}
     if "source" not in wp_cols:
         con.execute("ALTER TABLE weekly_picks ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'")

@@ -481,3 +481,11 @@ a.upcoming{opacity:.75;font-style:italic}
 .bonus-payoff{margin:8px 0 0}
 .bonus-payoff-line{margin:8px 0 0}
 .why-bonus{color:var(--gold);background:rgba(245,196,81,.14)}
+
+/* Vs-CPU tracker (Week 10): record on standings cards + popup. */
+.vs-cpu-sub .dash{color:var(--muted)}
+.streak-pill{display:inline-block;font-weight:800;font-size:.78rem;border-radius:999px;padding:2px 10px}
+.streak-pill.w{color:#062b16;background:#3fce7c}
+.streak-pill.l{color:#3a0a0a;background:#ff6b6b}
+.streak-pill.t{color:#111;background:#c7d2e0}
+.vs-cpu-record{color:var(--gold);font-weight:700;font-size:.95rem;margin:2px 0 6px}

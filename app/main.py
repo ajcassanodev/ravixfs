@@ -19,6 +19,7 @@ from . import matchup
 from . import cpu_picks as _cpu
 from . import audit as _audit
 from . import bonus as _bonus
+from . import vs_cpu as _vs_cpu
 from shared import identity as _identity
 
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
@@ -1210,6 +1211,7 @@ def _dashboard_context(con, request):
         "why_changed": _why_changed(con, mid, season, pick_week),
         "receipts": receipts,
         "bonus": _bonus.bonus_status(con, mid, season, pick_week),
+        "vs_cpu": _vs_cpu.member_vs_cpu(con, mid, season, through_week),
         "next_lock": next_lock[1] if next_lock else None,
         "ticker": _ticker_data(
             con, season,
@@ -1322,9 +1324,11 @@ def scoring_events_json(request: Request, since: str = ""):
         con.close()
 
 
-def _enrich_table(table_now, table_prev, through_week, bonus_counts=None):
+def _enrich_table(table_now, table_prev, through_week, bonus_counts=None,
+                  vs_cpu=None):
     """Standings card dicts: rank, behind-leader, avg/week, weekly movement."""
     bonus_counts = bonus_counts or {}
+    vs_cpu = vs_cpu or {}
     rank_prev = {mid: i + 1 for i, (mid, _, _) in enumerate(table_prev)}
     leader_total = table_now[0][2] if table_now else 0.0
     cards = []
@@ -1348,6 +1352,7 @@ def _enrich_table(table_now, table_prev, through_week, bonus_counts=None):
         cards.append({
             "rank": rank, "name": name, "total": total,
             "member_id": mid, "bonus": bonus_counts.get(mid, 0),
+            "vs_cpu": vs_cpu.get(mid),
             "move_class": move_class, "move_arrow": move_arrow,
             "move_title": move_title,
             "behind": round(leader_total - total, 2),
@@ -1374,10 +1379,21 @@ def _standings_context(con, request):
             bonus_counts[mid] = _bonus.season_bonus_earned(con, mid, season)
         except Exception:
             bonus_counts[mid] = 0
+    # Vs-CPU records (Week 10): Smart's base computed once, shared.
+    vs_cpu = {}
+    try:
+        sid = _vs_cpu.smart_id(con)
+        sbase = (_vs_cpu.base_by_week(con, sid, season, through_week)
+                 if sid is not None else {})
+        for mid, _, _ in table_now + test_now:
+            vs_cpu[mid] = _vs_cpu.member_vs_cpu(
+                con, mid, season, through_week, sid=sid, smart_base=sbase)
+    except Exception:
+        vs_cpu = {}
     return {
         "season": season,
-        "standings": _enrich_table(table_now, table_prev, through_week, bonus_counts),
-        "test_cards": _enrich_table(test_now, test_prev, through_week, bonus_counts),
+        "standings": _enrich_table(table_now, table_prev, through_week, bonus_counts, vs_cpu),
+        "test_cards": _enrich_table(test_now, test_prev, through_week, bonus_counts, vs_cpu),
         "ticker": _ticker_data(
             con, season,
             include_test=_is_staging_host(request.headers.get("host", ""))),
@@ -1428,8 +1444,33 @@ def member_card(member_id: int):
     ).fetchone()
     through_week = wrow["w"] or 0
     stats = _bonus.member_bonus_stats(con, m["id"], season, through_week)
+    # Vs-CPU record (Week 10): per-week W/L/T onto the weekly
+    # breakdown, plus the open week as "—" for opted-in members.
+    vsc = _vs_cpu.member_vs_cpu(con, m["id"], season, through_week)
+    for wk in stats["weeks"]:
+        wk["vs_cpu"] = vsc["results"].get(wk["week"], "—")
+    if vsc["opted_in"]:
+        pick_week = _db.current_pick_week(con, season)
+        if pick_week > through_week:
+            total, _lines = scoring.member_week_points(
+                con, m["id"], season, pick_week)
+            outs = scoring.sub_outcomes(con, m["id"], season, pick_week)
+            stats["weeks"].append({
+                "week": pick_week, "points": total,
+                "base_points": _bonus.member_base_points(
+                    con, m["id"], season, pick_week),
+                "bonus_points": _bonus.member_bonus_points(
+                    con, m["id"], season, pick_week),
+                "bonus_earned": 0, "subs": len(outs),
+                "vs_cpu": "—", "open": True,
+            })
     con.close()
-    return JSONResponse({"member_id": m["id"], "name": m["name"], **stats})
+    return JSONResponse({"member_id": m["id"], "name": m["name"], **stats,
+                         "vs_cpu": {
+                             **vsc,
+                             "results": {str(k): v
+                                         for k, v in vsc["results"].items()},
+                         }})
 
 
 @app.get("/week/{season}/{week}", response_class=HTMLResponse)
@@ -2995,4 +3036,40 @@ def gamble_choice(request: Request, token: str, choice: str = Form("")):
     con.close()
     if "application/json" in request.headers.get("accept", ""):
         return JSONResponse({"ok": True, "choice": choice, "bonus": status})
+    return RedirectResponse("/", status_code=303)
+
+
+@app.post("/submit/{token}/vs-cpu-opt-in")
+def vs_cpu_opt_in(request: Request, token: str):
+    """Vs-CPU tracker opt-in: accept the CPU Smart challenge.
+
+    One-way and idempotent: sets vs_cpu_opt_in_week to the current
+    pick week when NULL; a repeat tap is a no-op. The record counts
+    from the opt-in week onward — no backfill. JSON when the
+    dashboard's fetch asks for it, otherwise a redirect back to the
+    dashboard (plain-form fallback). No audit row: this is a
+    membership-state change, not a score change, and the audit log's
+    contract is score changes (an untyped row would also render as a
+    junk line in the member's why-my-score-changed feed).
+    """
+    con = _db.connect()
+    m = con.execute("SELECT * FROM members WHERE pick_token = ?",
+                    (token,)).fetchone()
+    if not m:
+        con.close()
+        raise HTTPException(404, "bad pick link")
+    if dict(m).get("is_active", 1) == 0:
+        con.close()
+        raise HTTPException(404, "account deactivated")
+    season = _db.current_season(con)
+    week = _db.current_pick_week(con, season)
+    opted = dict(m).get("vs_cpu_opt_in_week")
+    if opted is None:
+        con.execute("UPDATE members SET vs_cpu_opt_in_week = ? WHERE id = ?",
+                    (week, m["id"]))
+        con.commit()
+        opted = week
+    con.close()
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"ok": True, "opt_in_week": opted})
     return RedirectResponse("/", status_code=303)

@@ -1,6 +1,17 @@
 [
  {
   "date": "2026-11-10",
+  "version": "2026-11-10.2",
+  "title": "Standings vs-CPU tracker: your record against the machine",
+  "notes": [
+   "Standings cards now show your record vs CPU Smart (W-L), your Ties, and your streak — W2, L3, or Tie when your last week was a tie",
+   "Opt in from your dashboard: accept the challenge and your record is tracked from that week on — no backfill, and ties never count as a win or loss",
+   "Each week compares your base score against Smart's (the same comparison as the Leg 2 bonus); tap any member's name to see their record and the weekly W/L/T breakdown",
+   "CPU Smart's own row stays blank — it is the machine. CPU Random carries its own record vs Smart like any other member"
+  ]
+ },
+ {
+  "date": "2026-11-10",
   "version": "2026-11-10.1",
   "title": "CPU Smart gets sharper: recency guard + dead-slot subs",
   "notes": [
