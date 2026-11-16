@@ -28,7 +28,15 @@ STAT_COLS = {
     "fumble_recoveries": ("fumble_recovery_opp",),
     "safeties": ("def_safeties",),
     "def_tds": ("def_tds", "fumble_recovery_tds"),  # disjoint; summed
+    # Bonus-only (Week 11 Leg 1): score 0 points. nflverse supplies them
+    # at finals; Tank01 cannot, so live_stats keeps 0 for both.
+    "solo_tackles": ("def_tackles_solo",),
+    "pass_defended": ("def_pass_defended",),
 }
+
+# STAT_COLS keys that never move points, so the audit loop below skips
+# them -- audit_events log point changes, and these two never cause one.
+BONUS_ONLY_COLS = ("solo_tackles", "pass_defended")
 
 
 def fetch_csv(url: str) -> list[dict]:
@@ -205,6 +213,8 @@ def main(check: bool = False):
                     except Exception:
                         _oldw, _oldl = None, None
                     for _key, _new in vals.items():
+                        if _key in BONUS_ONLY_COLS:
+                            continue  # bonus-only stat: never a point change
                         if _oldw is not None:
                             _eff = _oldw[_key] or 0
                             if abs(_new - _eff) < 1e-9:
@@ -240,16 +250,19 @@ def main(check: bool = False):
                                     "nflverse", "feed_observation")
                 con.execute(
                     "INSERT INTO weekly_stats (player_id, season, week, tackles, sacks, "
-                    "interceptions, forced_fumbles, fumble_recoveries, safeties, def_tds) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?) "
+                    "interceptions, forced_fumbles, fumble_recoveries, safeties, def_tds, "
+                    "solo_tackles, pass_defended) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT (player_id, season, week) DO UPDATE SET "
                     "tackles=excluded.tackles, sacks=excluded.sacks, "
                     "interceptions=excluded.interceptions, forced_fumbles=excluded.forced_fumbles, "
                     "fumble_recoveries=excluded.fumble_recoveries, safeties=excluded.safeties, "
-                    "def_tds=excluded.def_tds",
+                    "def_tds=excluded.def_tds, solo_tackles=excluded.solo_tackles, "
+                    "pass_defended=excluded.pass_defended",
                     (pid, int(w["season"]), int(w["week"]), vals["tackles"], vals["sacks"],
                      vals["interceptions"], vals["forced_fumbles"], vals["fumble_recoveries"],
-                     vals["safeties"], vals["def_tds"]),
+                     vals["safeties"], vals["def_tds"], vals["solo_tackles"],
+                     vals["pass_defended"]),
                 )
                 wk = int(w["week"])
                 if pid not in latest or wk >= latest[pid][0]:

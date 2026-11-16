@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS weekly_stats (
   fumble_recoveries REAL NOT NULL DEFAULT 0,
   safeties        REAL NOT NULL DEFAULT 0,
   def_tds         REAL NOT NULL DEFAULT 0,  -- def_tds + fumble_recovery_tds
+  solo_tackles    REAL NOT NULL DEFAULT 0,  -- Leg 1 bonus only; scores 0 pts
+  pass_defended   REAL NOT NULL DEFAULT 0,  -- Leg 1 bonus only; scores 0 pts
   PRIMARY KEY (player_id, season, week)
 );
 
@@ -181,6 +183,8 @@ CREATE TABLE IF NOT EXISTS live_stats (
   fumble_recoveries REAL NOT NULL DEFAULT 0,
   safeties        REAL NOT NULL DEFAULT 0,
   def_tds         REAL NOT NULL DEFAULT 0,
+  solo_tackles    REAL NOT NULL DEFAULT 0,  -- Tank01 cannot supply; stays 0 live
+  pass_defended   REAL NOT NULL DEFAULT 0,  -- Tank01 cannot supply; stays 0 live
   game_id         TEXT NOT NULL DEFAULT '',
   fetched_at      TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (player_id, season, week)

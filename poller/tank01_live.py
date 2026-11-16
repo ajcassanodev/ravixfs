@@ -89,6 +89,7 @@ def _ensure_tables(con) -> None:
         "interceptions REAL NOT NULL DEFAULT 0, forced_fumbles REAL NOT NULL DEFAULT 0, "
         "fumble_recoveries REAL NOT NULL DEFAULT 0, safeties REAL NOT NULL DEFAULT 0, "
         "def_tds REAL NOT NULL DEFAULT 0, "
+        "solo_tackles REAL NOT NULL DEFAULT 0, pass_defended REAL NOT NULL DEFAULT 0, "
         "game_id TEXT NOT NULL DEFAULT '', fetched_at TEXT NOT NULL DEFAULT '', "
         "PRIMARY KEY (player_id, season, week))"
     )

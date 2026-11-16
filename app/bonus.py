@@ -55,17 +55,25 @@ BASE_PICKS = 5
 MAX_BONUS = 2
 ET = ZoneInfo("America/New_York")
 
-# (stat_key, threshold, label) — the spec's starter pool, single-pick.
+# (stat_key, threshold, label) — the Week 11 pool (2026-11-16). Every
+# challenge clears ~60% for a 5-pick lineup from the top of the board
+# (2026 nflverse Weeks 1-10): the old pool's rare draws (3+ sacks ~3%,
+# 15+ tackles ~0%) are gone. turnover_play is a composite of three
+# stored columns, not a DB column; solo_tackles / pass_defended are
+# bonus-only weekly_stats columns (score 0 pts, finals-only -- Tank01
+# live cannot supply them).
 CHALLENGES = [
-    ("tackles", 10, "10+ tackles by one player"),
-    ("tackles", 15, "15+ tackles by one player"),
-    ("sacks", 2, "2+ sacks by one player"),
-    ("sacks", 3, "3+ sacks by one player"),
-    ("forced_fumbles", 1, "1+ forced fumble by one player"),
-    ("interceptions", 1, "1+ interception by one player"),
-    ("fumble_recoveries", 1, "1+ fumble recovery by one player"),
-    ("def_tds", 1, "1+ defensive TD by one player"),
+    ("tackles", 5, "5+ tackles by one player"),
+    ("turnover_play", 1, "1+ turnover play by one player"),
+    ("sacks", 1, "1+ sack by one player"),
+    ("solo_tackles", 4, "4+ solo tackles by one player"),
+    ("pass_defended", 1, "1+ pass defended by one player"),
+    ("tackles", 4, "4+ tackles by one player"),
 ]
+
+# turnover_play columns: an interception, a forced fumble, or a fumble
+# recovery by the same player all count toward the one threshold.
+TURNOVER_COLS = ("interceptions", "forced_fumbles", "fumble_recoveries")
 
 CPU_NAMES = ("CPU Smart", "CPU Random")
 SMART_NAME = "CPU Smart"
@@ -206,6 +214,19 @@ def member_bonus_points(con, member_id: int, season: int, week: int) -> float:
 
 # ------------------------------------------------------------------- Leg 1
 
+def _stint_challenge_value(stats: dict, kind: str) -> float:
+    """One stint's counted value for a challenge kind.
+
+    turnover_play is a composite: an interception, a forced fumble, or a
+    fumble recovery by the same player all count toward the one threshold.
+    Every other kind reads its own column straight out of the stint stats.
+    """
+    stats = stats or {}
+    if kind == "turnover_play":
+        return sum((stats.get(c) or 0) for c in TURNOVER_COLS)
+    return (stats.get(kind) or 0)
+
+
 def leg1_banked(con, member_id: int, season: int, week: int, challenge=None):
     """(banked, hit_player_name, hit_value) for Leg 1, right now.
 
@@ -218,7 +239,7 @@ def leg1_banked(con, member_id: int, season: int, week: int, challenge=None):
         return False, None, 0.0
     kind, threshold = challenge["kind"], challenge["threshold"]
     for st in base_stints(con, member_id, season, week):
-        val = (st["stats"] or {}).get(kind, 0) or 0
+        val = _stint_challenge_value(st["stats"], kind)
         if val >= threshold:
             return True, st["name"], val
     return False, None, 0.0
@@ -530,29 +551,48 @@ def _hit_rate(con, player_id: str, position_group: str, stat_key: str,
     The player's own game-log hit-rate for the stat, blended with the
     position-group average (small samples lean on the group). No game
     logs at all -> a small base rate so a rare event never reads as
-    literally impossible before kickoff.
+    literally impossible before kickoff. turnover_play is a composite
+    (INT + FF + FR per game); solo_tackles / pass_defended are real
+    weekly_stats columns, so they take the same generic path as the
+    scoring stats.
     """
-    if stat_key not in _scoring.STAT_KEYS:
+    if stat_key == "turnover_play":
+        cols = "interceptions, forced_fumbles, fumble_recoveries"
+        prow = con.execute(
+            f"SELECT {cols} FROM weekly_stats WHERE player_id = ? "
+            "AND season = ? AND week < ?", (player_id, season, week)).fetchall()
+        gprow = con.execute(
+            "SELECT ws.interceptions, ws.forced_fumbles, ws.fumble_recoveries "
+            "FROM weekly_stats ws JOIN players p "
+            "ON p.player_id = ws.player_id WHERE p.position_group = ? "
+            "AND ws.season = ? AND ws.week < ?",
+            (position_group, season, week)).fetchall()
+        p_vals = [sum((v or 0) for v in r) for r in prow]
+        g_vals = [sum((v or 0) for v in r) for r in gprow]
+    elif stat_key in _scoring.STAT_KEYS or stat_key in _scoring.BONUS_STAT_KEYS:
+        prow = con.execute(
+            f"SELECT {stat_key} FROM weekly_stats WHERE player_id = ? "
+            "AND season = ? AND week < ?", (player_id, season, week)).fetchall()
+        gprow = con.execute(
+            f"SELECT ws.{stat_key} FROM weekly_stats ws JOIN players p "
+            "ON p.player_id = ws.player_id WHERE p.position_group = ? "
+            "AND ws.season = ? AND ws.week < ?",
+            (position_group, season, week)).fetchall()
+        p_vals = [(r[0] or 0) for r in prow]
+        g_vals = [(r[0] or 0) for r in gprow]
+    else:
         return 0.0
-    prow = con.execute(
-        f"SELECT {stat_key} FROM weekly_stats WHERE player_id = ? "
-        "AND season = ? AND week < ?", (player_id, season, week)).fetchall()
-    gprow = con.execute(
-        f"SELECT ws.{stat_key} FROM weekly_stats ws JOIN players p "
-        "ON p.player_id = ws.player_id WHERE p.position_group = ? "
-        "AND ws.season = ? AND ws.week < ?",
-        (position_group, season, week)).fetchall()
-    p_hits = sum(1 for r in prow if (r[0] or 0) >= threshold)
-    g_hits = sum(1 for r in gprow if (r[0] or 0) >= threshold)
-    p_rate = p_hits / len(prow) if prow else None
-    g_rate = g_hits / len(gprow) if gprow else None
+    p_hits = sum(1 for v in p_vals if v >= threshold)
+    g_hits = sum(1 for v in g_vals if v >= threshold)
+    p_rate = p_hits / len(p_vals) if p_vals else None
+    g_rate = g_hits / len(g_vals) if g_vals else None
     if p_rate is None and g_rate is None:
         return 0.02
     if p_rate is None:
         return g_rate
     if g_rate is None:
         return p_rate
-    w_player = 0.6 if len(prow) >= 3 else 0.3
+    w_player = 0.6 if len(p_vals) >= 3 else 0.3
     return w_player * p_rate + (1 - w_player) * g_rate
 
 

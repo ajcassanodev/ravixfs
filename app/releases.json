@@ -1,5 +1,16 @@
 [
  {
+  "date": "2026-11-16",
+  "version": "2026-11-16.1",
+  "title": "Leg 1 gets easier: a new weekly challenge pool",
+  "notes": [
+   "The weekly Leg 1 challenge pool is rebuilt around challenges you can actually hit: 5+ tackles, 1+ turnover play, 1+ sack, 4+ solo tackles, 1+ pass defended, or 4+ tackles — each one lands about 60-80% of weeks for a five-pick lineup",
+   "The old pool's near-impossible draws are gone (3+ sacks hit about 3% of weeks, 15+ tackles about never), and anything under a 50% chance was cut",
+   "A turnover play is new: one player recording an interception, a forced fumble, or a fumble recovery all count toward the same challenge",
+   "Solo tackles and passes defended only register once the final stats land (usually Tuesday) — the live feed doesn't carry them, so those two challenges won't flip live during games. They score no points; they exist only for Leg 1"
+  ]
+ },
+ {
   "date": "2026-11-10",
   "version": "2026-11-10.2",
   "title": "Standings vs-CPU tracker: your record against the machine",

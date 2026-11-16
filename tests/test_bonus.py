@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 import audit  # noqa: E402
 import bonus  # noqa: E402
 import db  # noqa: E402
+import scoring  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SEASON = 2026
@@ -40,9 +41,23 @@ def _con():
 def _stats(**kw):
     d = {k: 0 for k in
          ("tackles", "sacks", "interceptions", "forced_fumbles",
-          "fumble_recoveries", "safeties", "def_tds")}
+          "fumble_recoveries", "safeties", "def_tds",
+          "solo_tackles", "pass_defended")}
     d.update(kw)
     return d
+
+
+def _hit_stats(kind, value):
+    """A stats dict with `value` counted toward the given challenge kind.
+    turnover_play is a composite -- an interception banks it; the
+    solo/pass-defended kinds read their own bonus-only columns."""
+    if kind == "turnover_play":
+        return _stats(interceptions=value)
+    if kind == "solo_tackles":
+        return _stats(solo_tackles=value)
+    if kind == "pass_defended":
+        return _stats(pass_defended=value)
+    return _stats(**{kind: value})
 
 
 def _seed_base(con):
@@ -74,13 +89,15 @@ def _seed_base(con):
         "(2026, 10, 'JAX', 'BAL', ?), (2026, 10, 'KC', 'DEN', ?), "
         "(2026, 11, 'KC', 'DEN', ?)",
         (FUTURE_KO, FUTURE_KO, FUTURE_KO))
-    # Weeks 1-9 logs: A1 tackles 12,8,11,9,13 (3/5 for 10+); mates give
-    # every challenge stat a nonzero group rate.
+    # Weeks 1-5 logs: A1 tackles 12,8,11,9,13; M1 gives every challenge
+    # stat a nonzero group rate (incl. the bonus-only solo tackles +
+    # passes defended, which no other seed player logs).
     for w, tkl in enumerate([12, 8, 11, 9, 13], start=1):
         _set_stats(con, "A1", w, _stats(tackles=tkl))
         _set_stats(con, "M1", w, _stats(tackles=16, sacks=3, forced_fumbles=1,
                                          interceptions=1, fumble_recoveries=1,
-                                         def_tds=1))
+                                         def_tds=1, solo_tackles=8,
+                                         pass_defended=1))
         _set_stats(con, "M2", w, _stats(tackles=4))
         _set_stats(con, "A2", w, _stats(tackles=6))
         _set_stats(con, "A3", w, _stats(tackles=5))
@@ -92,11 +109,13 @@ def _seed_base(con):
 def _set_stats(con, pid, week, stats):
     con.execute(
         "INSERT OR REPLACE INTO weekly_stats (player_id, season, week, tackles, "
-        "sacks, interceptions, forced_fumbles, fumble_recoveries, safeties, def_tds) "
-        "VALUES (?,?,?, ?,?,?,?,?,?,?)",
+        "sacks, interceptions, forced_fumbles, fumble_recoveries, safeties, def_tds, "
+        "solo_tackles, pass_defended) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
         (pid, SEASON, week, stats["tackles"], stats["sacks"],
          stats["interceptions"], stats["forced_fumbles"],
-         stats["fumble_recoveries"], stats["safeties"], stats["def_tds"]))
+         stats["fumble_recoveries"], stats["safeties"], stats["def_tds"],
+         stats["solo_tackles"], stats["pass_defended"]))
 
 
 def _pick(con, mid, pid, week=WEEK, is_bonus=0):
@@ -124,16 +143,33 @@ def _challenge(con, week=WEEK):
     return bonus.draw_challenge(con, SEASON, week)
 
 
-def _miss_leg1_five_tie(con, mid, pids, total_tackles=30):
-    """Five picks totalling exactly 5.0 pts (30 tackles + 1 sack) that
-    miss Leg 1 for EVERY challenge in the pool: max 9 tackles on any
-    pick, max 1 sack, zero FF/INT/FR/TD."""
-    dist = [9, 8, 7, 6, 0] if total_tackles == 30 else [9, 8, 7, 7, 0]
-    for pid, tkl in zip(pids, dist):
+def _set_challenge(con, kind, threshold, label, week=WEEK):
+    """Force this week's challenge row (bypasses the seeded draw) so a
+    test can target one kind deterministically."""
+    bonus.ensure_tables(con)
+    con.execute(
+        "INSERT OR REPLACE INTO bonus_challenges "
+        "(season, week, kind, threshold, label, drawn_at) VALUES (?,?,?,?,?,?)",
+        (SEASON, week, kind, threshold, label, "2026-11-16T00:00:00+00:00"))
+    con.commit()
+    return bonus.challenge_for(con, SEASON, week)
+
+
+def _miss_leg1_five_tie(con, mid, pids, total_tackles=10):
+    """Five picks totalling exactly 5.0 pts (10 tackles + 1 safety) that
+    miss Leg 1 for EVERY challenge in the pool: max 3 tackles on any
+    pick, 0 sacks, 0 solo tackles, 0 passes defended, zero FF/INT/FR/TD.
+    A safety is the only scoring stat no Leg 1 challenge touches.
+    total_tackles=11 -> 5.1 pts (11 tackles + 1 safety)."""
+    base, rem = divmod(total_tackles, 5)
+    assert base + (1 if rem else 0) <= 3, "fixture needs max 3 tackles/pick"
+    dist = [base + (1 if i < rem else 0) for i in range(5)]
+    for i, (pid, tkl) in enumerate(zip(pids, dist)):
         _pick(con, mid, pid)
-        _set_stats(con, pid, WEEK, _stats(tackles=tkl))
-    _set_stats(con, pids[2], WEEK,
-               _stats(tackles=dist[2], sacks=1))
+        st = _stats(tackles=tkl)
+        if i == 0:
+            st["safeties"] = 1
+        _set_stats(con, pid, WEEK, st)
 
 
 class TestDraw(unittest.TestCase):
@@ -168,7 +204,7 @@ class TestLeg1(unittest.TestCase):
         _seed_base(con)
         ch = _challenge(con)
         _five(con, 1, ["A1", "A2", "A3", "A4", "A5"])
-        _set_stats(con, "A1", WEEK, _stats(**{ch["kind"]: ch["threshold"]}))
+        _set_stats(con, "A1", WEEK, _hit_stats(ch["kind"], ch["threshold"]))
         banked, name, val = bonus.leg1_banked(con, 1, SEASON, WEEK)
         self.assertTrue(banked)
         self.assertEqual(name, "Alpha One")
@@ -179,7 +215,8 @@ class TestLeg1(unittest.TestCase):
         _seed_base(con)
         ch = _challenge(con)
         _five(con, 1, ["A1", "A2", "A3", "A4", "A5"])
-        _set_stats(con, "A1", WEEK, _stats(**{ch["kind"]: max(0, ch["threshold"] - 1)}))
+        _set_stats(con, "A1", WEEK,
+                   _hit_stats(ch["kind"], max(0, ch["threshold"] - 1)))
         banked, _, _ = bonus.leg1_banked(con, 1, SEASON, WEEK)
         self.assertFalse(banked)
 
@@ -193,15 +230,15 @@ class TestLeg1(unittest.TestCase):
         # Adam: A1 banks exactly the threshold, then scores more on the
         # bench; replacement R1 scores little.
         _pick(con, 1, "A1")
-        _set_stats(con, "A1", WEEK, _stats(**{kind: thr + 3}))
-        _sub(con, 1, "A1", "R1", _stats(**{kind: thr}), _stats())
+        _set_stats(con, "A1", WEEK, _hit_stats(kind, thr + 3))
+        _sub(con, 1, "A1", "R1", _hit_stats(kind, thr), _stats())
         _set_stats(con, "R1", WEEK, _stats(tackles=2))
         banked, _, _ = bonus.leg1_banked(con, 1, SEASON, WEEK)
         self.assertTrue(banked)
         # Chris: C1 banks one short, finishes far over on the bench.
         _pick(con, 2, "C1")
-        _set_stats(con, "C1", WEEK, _stats(**{kind: thr + 5}))
-        _sub(con, 2, "C1", "R2", _stats(**{kind: max(0, thr - 1)}), _stats())
+        _set_stats(con, "C1", WEEK, _hit_stats(kind, thr + 5))
+        _sub(con, 2, "C1", "R2", _hit_stats(kind, max(0, thr - 1)), _stats())
         _set_stats(con, "R2", WEEK, _stats())
         banked, _, _ = bonus.leg1_banked(con, 2, SEASON, WEEK)
         self.assertFalse(banked)
@@ -233,7 +270,7 @@ class TestJudging(unittest.TestCase):
         con.execute("DELETE FROM weekly_picks WHERE member_id = 1")
         con.execute("DELETE FROM weekly_stats WHERE season = ? AND week = ? "
                     "AND player_id LIKE 'A%'", (SEASON, WEEK))
-        _miss_leg1_five_tie(con, 1, ["A1", "A2", "A3", "A4", "A5"], total_tackles=31)
+        _miss_leg1_five_tie(con, 1, ["A1", "A2", "A3", "A4", "A5"], total_tackles=11)
         con.commit()
         self.assertEqual(bonus.member_base_points(con, 1, SEASON, WEEK), 5.1)
         banked, _, _ = bonus.leg1_banked(con, 1, SEASON, WEEK)
@@ -257,7 +294,7 @@ class TestJudging(unittest.TestCase):
         con = self._tie_fixture()
         # Smart beats everyone and banks Leg 1 -- still earns nothing.
         ch = bonus.challenge_for(con, SEASON, WEEK)
-        _set_stats(con, "S1", WEEK, _stats(**{ch["kind"]: ch["threshold"]}))
+        _set_stats(con, "S1", WEEK, _hit_stats(ch["kind"], ch["threshold"]))
         bonus.judge_week(con, SEASON, WEEK)
         self.assertEqual(bonus.season_bonus_earned(con, 3, SEASON), 0)
         self.assertEqual(bonus.season_bonus_earned(con, 4, SEASON), 0)
@@ -277,24 +314,22 @@ class TestJudging(unittest.TestCase):
 
 
 def _gamble_fixture(win: bool, smart_total: float = 5.0):
-    """Adam banks Leg 1 on A1 alone (other picks score 0, so Adam's
-    total is just the hit: 1.0-6.0 pts depending on the drawn challenge).
-    win=True: Smart totals 0.5, so Adam is always ahead. win=False:
-    Smart totals 7.0, so Adam is always behind (his hit tops out at 6.0
-    for a defensive TD)."""
+    """Adam banks Leg 1 on A1 alone. win=True: Smart totals 0, so Adam is
+    always ahead -- his hit scores 0-3.0 pts plus 0.4 from his other
+    picks, and the solo-tackle / pass-defended hits score nothing at
+    all. win=False: Smart totals 7.0, so Adam is always behind (his hit
+    tops out at 3.0 + 0.4)."""
     con = _con()
     _seed_base(con)
     ch = _challenge(con)
     kind, thr = ch["kind"], ch["threshold"]
     _five(con, 1, ["A1", "A2", "A3", "A4", "A5"])
     _five(con, 3, ["S1", "S2", "S3", "S4", "S5"])
-    hit = _stats()
-    hit[kind] = thr
-    _set_stats(con, "A1", WEEK, hit)
-    if win:
-        for pid in ["S1", "S2", "S3", "S4", "S5"]:
-            _set_stats(con, pid, WEEK, _stats(tackles=1))
-    else:
+    _set_stats(con, "A1", WEEK, _hit_stats(kind, thr))
+    # A2-A5: 1 tackle each (0.4 pts) -- below every challenge threshold.
+    for pid in ["A2", "A3", "A4", "A5"]:
+        _set_stats(con, pid, WEEK, _stats(tackles=1))
+    if not win:
         for pid in ["S1", "S2", "S3", "S4", "S5"]:
             _set_stats(con, pid, WEEK, _stats(tackles=10))
         _set_stats(con, "S3", WEEK, _stats(tackles=10, sacks=1))
@@ -340,9 +375,9 @@ class TestGamble(unittest.TestCase):
         con = _con()
         _seed_base(con)
         _challenge(con)
-        _miss_leg1_five_tie(con, 1, ["A1", "A2", "A3", "A4", "A5"], total_tackles=31)
+        _miss_leg1_five_tie(con, 1, ["A1", "A2", "A3", "A4", "A5"], total_tackles=11)
         _miss_leg1_five_tie(con, 3, ["S1", "S2", "S3", "S4", "S5"])
-        # Adam 5.1 (31 tackles + 1 sack), Smart 5.0, no Leg 1 anywhere.
+        # Adam 5.1 (11 tackles + 1 safety), Smart 5.0, no Leg 1 anywhere.
         self.assertEqual(bonus.member_base_points(con, 1, SEASON, WEEK), 5.1)
         res = bonus.judge_week(con, SEASON, WEEK)
         self.assertEqual(res["grants"], 1)
@@ -434,7 +469,9 @@ class TestPercentages(unittest.TestCase):
     def test_leg1_pct_mixed_between_0_and_100(self):
         con = _con()
         _seed_base(con)
-        _challenge(con)
+        # Fixed challenge (not the seeded draw): A1's sack rate is 0 but
+        # the LB group rate is nonzero, so the blended % lands inside.
+        _set_challenge(con, "sacks", 1, "1+ sack by one player")
         _five(con, 1, ["A1", "A2", "A3", "A4", "A5"])
         pct = bonus.leg1_pct(con, 1, SEASON, WEEK)
         self.assertGreater(pct, 0)
@@ -451,7 +488,8 @@ class TestPercentages(unittest.TestCase):
         for w in range(1, 6):
             _set_stats(con, "Z1", w, _stats(tackles=16, sacks=3, forced_fumbles=1,
                                              interceptions=1, fumble_recoveries=1,
-                                             def_tds=1))
+                                             def_tds=1, solo_tackles=8,
+                                             pass_defended=2))
         con.commit()
         # Remove other LBs' logs so the group rate is Z1-only.
         con.execute("DELETE FROM weekly_stats WHERE player_id IN "
@@ -516,6 +554,162 @@ class TestMemberStatsAndAudit(unittest.TestCase):
         out = bonus.maybe_rollover(con, SEASON)
         self.assertIn("challenge W10", out)
         self.assertIsNotNone(bonus.challenge_for(con, SEASON, WEEK))
+
+
+class TestNewPool(unittest.TestCase):
+    """Week 11 Leg 1 pool (2026-11-16): six challenges, all clearing
+    ~60% for a 5-pick lineup from the top of the board."""
+
+    EXPECTED_POOL = [
+        ("tackles", 5, "5+ tackles by one player"),
+        ("turnover_play", 1, "1+ turnover play by one player"),
+        ("sacks", 1, "1+ sack by one player"),
+        ("solo_tackles", 4, "4+ solo tackles by one player"),
+        ("pass_defended", 1, "1+ pass defended by one player"),
+        ("tackles", 4, "4+ tackles by one player"),
+    ]
+
+    def test_pool_is_exactly_the_new_six(self):
+        self.assertEqual(bonus.CHALLENGES, self.EXPECTED_POOL)
+
+    def test_each_new_kind_banks(self):
+        for kind, thr, label in self.EXPECTED_POOL:
+            con = _con()
+            _seed_base(con)
+            _set_challenge(con, kind, thr, label)
+            _five(con, 1, ["A1", "A2", "A3", "A4", "A5"])
+            _set_stats(con, "A1", WEEK, _hit_stats(kind, thr))
+            banked, name, val = bonus.leg1_banked(con, 1, SEASON, WEEK)
+            self.assertTrue(banked, f"{label} should bank")
+            self.assertEqual(name, "Alpha One")
+            self.assertEqual(val, thr)
+
+    def test_turnover_play_each_route(self):
+        for route in ("interceptions", "forced_fumbles", "fumble_recoveries"):
+            con = _con()
+            _seed_base(con)
+            _set_challenge(con, "turnover_play", 1,
+                           "1+ turnover play by one player")
+            _five(con, 1, ["A1", "A2", "A3", "A4", "A5"])
+            _set_stats(con, "A1", WEEK, _stats(**{route: 1}))
+            banked, _, val = bonus.leg1_banked(con, 1, SEASON, WEEK)
+            self.assertTrue(banked, f"turnover via {route} should bank")
+            self.assertEqual(val, 1)
+        # Zero across all three routes: no bank.
+        con = _con()
+        _seed_base(con)
+        _set_challenge(con, "turnover_play", 1,
+                       "1+ turnover play by one player")
+        _five(con, 1, ["A1", "A2", "A3", "A4", "A5"])
+        _set_stats(con, "A1", WEEK, _stats(tackles=9))
+        banked, _, _ = bonus.leg1_banked(con, 1, SEASON, WEEK)
+        self.assertFalse(banked)
+
+    def test_bonus_only_columns_bank_and_score_zero(self):
+        # solo_tackles and pass_defended bank from the new weekly_stats
+        # columns while scoring no points (2 tackles = 0.2, nothing else).
+        for kind, thr, label, kw in [
+                ("solo_tackles", 4, "4+ solo tackles by one player",
+                 {"solo_tackles": 4}),
+                ("pass_defended", 1, "1+ pass defended by one player",
+                 {"pass_defended": 1})]:
+            con = _con()
+            _seed_base(con)
+            _set_challenge(con, kind, thr, label)
+            _five(con, 1, ["A1", "A2", "A3", "A4", "A5"])
+            _set_stats(con, "A1", WEEK, _stats(tackles=2, **kw))
+            banked, _, _ = bonus.leg1_banked(con, 1, SEASON, WEEK)
+            self.assertTrue(banked, f"{label} should bank")
+            self.assertEqual(bonus.member_base_points(con, 1, SEASON, WEEK), 0.2)
+
+    def test_points_unchanged_by_bonus_stats(self):
+        """Solo tackles + passes defended score nothing: a 5-tackle,
+        1-sack line is 2.5 pts with or without them, while the stint
+        stats dict still carries them for Leg 1 judging."""
+        con = _con()
+        _seed_base(con)
+        _five(con, 1, ["A1", "A2", "A3", "A4", "A5"])
+        _set_stats(con, "A1", WEEK,
+                   _stats(tackles=5, sacks=1, solo_tackles=10, pass_defended=5))
+        total, _ = scoring.member_week_points(con, 1, SEASON, WEEK)
+        self.assertEqual(total, 2.5)
+        st = [s for s in scoring.member_week_stints(con, 1, SEASON, WEEK)
+              if s["player_id"] == "A1"][0]
+        self.assertEqual(st["stats"]["solo_tackles"], 10)
+        self.assertEqual(st["stats"]["pass_defended"], 5)
+        self.assertEqual(st["points"], 2.5)
+
+    def test_stint_aware_new_kind(self):
+        # A1 banks 4 solo tackles, is subbed out, then piles on 6 more on
+        # the bench: the banked stint still counts.
+        con = _con()
+        _seed_base(con)
+        _set_challenge(con, "solo_tackles", 4, "4+ solo tackles by one player")
+        _pick(con, 1, "A1")
+        _set_stats(con, "A1", WEEK, _stats(solo_tackles=10, tackles=3))
+        _sub(con, 1, "A1", "R1", _stats(solo_tackles=4), _stats())
+        _set_stats(con, "R1", WEEK, _stats(tackles=1))
+        banked, _, _ = bonus.leg1_banked(con, 1, SEASON, WEEK)
+        self.assertTrue(banked)
+        # A1 banks only 2, is subbed out; R1 entered with 6 solo tackles
+        # already and finishes at 7: only 1 counts from entry -- no bank.
+        con = _con()
+        _seed_base(con)
+        _set_challenge(con, "solo_tackles", 4, "4+ solo tackles by one player")
+        _pick(con, 1, "A1")
+        _set_stats(con, "A1", WEEK, _stats(solo_tackles=2))
+        _sub(con, 1, "A1", "R1", _stats(solo_tackles=2), _stats(solo_tackles=6))
+        _set_stats(con, "R1", WEEK, _stats(solo_tackles=7))
+        banked, _, _ = bonus.leg1_banked(con, 1, SEASON, WEEK)
+        self.assertFalse(banked)
+        # Same setup, but R1 enters clean and finishes at 5: the
+        # replacement's own stint banks it.
+        con = _con()
+        _seed_base(con)
+        _set_challenge(con, "solo_tackles", 4, "4+ solo tackles by one player")
+        _pick(con, 1, "A1")
+        _set_stats(con, "A1", WEEK, _stats(solo_tackles=2))
+        _sub(con, 1, "A1", "R1", _stats(solo_tackles=2), _stats())
+        _set_stats(con, "R1", WEEK, _stats(solo_tackles=5))
+        banked, name, val = bonus.leg1_banked(con, 1, SEASON, WEEK)
+        self.assertTrue(banked)
+        self.assertEqual(name, "Repl One")
+        self.assertEqual(val, 5)
+
+    def test_leg1_pct_nonzero_for_each_new_kind(self):
+        # The old STAT_KEYS guard would have returned 0 for the new
+        # kinds; each must now come back a real estimate.
+        for kind, thr, label in self.EXPECTED_POOL:
+            con = _con()
+            _seed_base(con)
+            _set_challenge(con, kind, thr, label)
+            _five(con, 1, ["A1", "A2", "A3", "A4", "A5"])
+            pct = bonus.leg1_pct(con, 1, SEASON, WEEK)
+            self.assertGreater(pct, 0, f"{label} pct should be non-zero")
+
+    def test_migrate_adds_bonus_columns(self):
+        """A DB built from the pre-Week-11 schema gains solo_tackles /
+        pass_defended on both stats tables via _migrate."""
+        old = (ROOT / "schema.sql").read_text()
+        stripped = old.replace(
+            "  solo_tackles    REAL NOT NULL DEFAULT 0,  -- Leg 1 bonus only; scores 0 pts\n", "")
+        stripped = stripped.replace(
+            "  pass_defended   REAL NOT NULL DEFAULT 0,  -- Leg 1 bonus only; scores 0 pts\n", "")
+        stripped = stripped.replace(
+            "  solo_tackles    REAL NOT NULL DEFAULT 0,  -- Tank01 cannot supply; stays 0 live\n", "")
+        stripped = stripped.replace(
+            "  pass_defended   REAL NOT NULL DEFAULT 0,  -- Tank01 cannot supply; stays 0 live\n", "")
+        self.assertNotEqual(stripped, old)  # the strip removed lines
+        self.assertNotIn("solo_tackles", stripped)
+        con = sqlite3.connect(":memory:")
+        con.row_factory = sqlite3.Row
+        con.executescript(stripped)
+        db._migrate(con)
+        for table in ("weekly_stats", "live_stats"):
+            cols = {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}
+            self.assertIn("solo_tackles", cols)
+            self.assertIn("pass_defended", cols)
+        con.close()
 
 
 if __name__ == "__main__":

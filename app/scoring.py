@@ -15,6 +15,17 @@ STAT_KEYS = (
     "def_tds",
 )
 
+# Bonus-only stats (Week 11 Leg 1 pool). They ride in the per-stint stats
+# dict so challenge judging can see them, but they score 0 points:
+# _stats_points sums over STAT_KEYS only, and scoring_config has no rows
+# for them. Do NOT add them to STAT_KEYS -- that would ripple into the
+# admin scoring-config UI and the scoring summary. nflverse supplies
+# them at finals; Tank01 live rows keep 0 (see poller/poll.py).
+BONUS_STAT_KEYS = (
+    "solo_tackles",
+    "pass_defended",
+)
+
 # Weekly picks per member. No draft, no locked players: every week each
 # member picks this many fresh players from the open pool.
 WEEKLY_PICKS = 5
@@ -49,8 +60,12 @@ def player_week_points(con, player_id: str, season: int, week: int):
             row = None  # live_stats table predates this deploy
     cfg = scoring_map(con)
     if not row:
-        return 0.0, {k: 0 for k in STAT_KEYS}
-    stats = {k: (row[k] or 0) for k in STAT_KEYS}
+        return 0.0, {k: 0 for k in STAT_KEYS + BONUS_STAT_KEYS}
+    # row.keys() guard: a DB that predates the Week 11 migration has no
+    # bonus columns yet; _migrate adds them on the next deploy restart.
+    cols = set(row.keys())
+    stats = {k: (row[k] or 0) if k in cols else 0
+             for k in STAT_KEYS + BONUS_STAT_KEYS}
     pts = sum(stats[k] * cfg.get(k, 0) for k in STAT_KEYS)
     return round(pts, 2), stats
 
@@ -109,7 +124,7 @@ def member_week_stints(con, member_id: int, season: int, week: int):
         st = {"player_id": pk["player_id"], "name": pk["name"],
               "team": pk["team"], "source": "pick",
               "pick_source": (pk["source"] if "source" in pk.keys() else "manual"),
-              "start": {k: 0 for k in STAT_KEYS}, "end": None,
+              "start": {k: 0 for k in STAT_KEYS + BONUS_STAT_KEYS}, "end": None,
               "active": True, "sub": None, "opened_by": None}
         by_pid[pk["player_id"]] = st
         roots.append(st)
@@ -148,8 +163,13 @@ def member_week_stints(con, member_id: int, season: int, week: int):
             end = st["end"]
         else:
             _, end = player_week_points(con, st["player_id"], season, week)
+        # Delta covers the bonus-only keys too, so a stint's stats dict
+        # carries solo_tackles / pass_defended for Leg 1 judging. Points
+        # still come from _stats_points over STAT_KEYS only. A sub snapshot
+        # taken before the Week 11 deploy has no bonus keys; .get defaults
+        # those to 0, so the stint simply banks nothing extra.
         delta = {k: (end.get(k, 0) or 0) - (st["start"].get(k, 0) or 0)
-                 for k in STAT_KEYS}
+                 for k in STAT_KEYS + BONUS_STAT_KEYS}
         st["stats"] = delta
         st["points"] = round(_stats_points(delta, cfg), 2)
     return ordered

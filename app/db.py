@@ -70,6 +70,15 @@ def _migrate(con) -> None:
     if "is_bonus" not in wp_cols:
         # Week 10 bonus picks: 1 = this pick spent a bonus-pick grant.
         con.execute("ALTER TABLE weekly_picks ADD COLUMN is_bonus INTEGER NOT NULL DEFAULT 0")
+    # Leg 1 bonus pool (Week 11): solo tackles + passes defended are
+    # bonus-only stats (score 0 points). nflverse supplies them at finals;
+    # Tank01 live_stats cannot, so live rows keep 0 for both.
+    for _table in ("weekly_stats", "live_stats"):
+        _scols = {r["name"] for r in con.execute(f"PRAGMA table_info({_table})")}
+        if "solo_tackles" not in _scols:
+            con.execute(f"ALTER TABLE {_table} ADD COLUMN solo_tackles REAL NOT NULL DEFAULT 0")
+        if "pass_defended" not in _scols:
+            con.execute(f"ALTER TABLE {_table} ADD COLUMN pass_defended REAL NOT NULL DEFAULT 0")
     con.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
     try:
         from . import bonus as _bonus
