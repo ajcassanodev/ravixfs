@@ -1,6 +1,17 @@
 [
  {
   "date": "2026-11-21",
+  "version": "2026-11-21.2",
+  "title": "Ticker headlines get variety — and stop claiming a lead on a tie",
+  "notes": [
+   "Ticker headlines now rotate through different voices for each situation — a lead change, a growing lead, a break-the-tie moment — so they stop reading the same every week",
+   "Finals read their margin: a 0.9-point win sounds like a squeaker ('survives by a hair'), a runaway sounds like one ('cruises past')",
+   "Fixed: a tied top no longer reads as a sole lead — Thursday's window had CPU Smart tied with Chris at 6.4 but the headline said Smart was on top early; tied leaders now read as tied ('dead heat at the top')",
+   "Old News posts keep the headline they were published with; the new voices apply to new windows going forward"
+  ]
+ },
+ {
+  "date": "2026-11-21",
   "version": "2026-11-21.1",
   "title": "Vs-CPU record counts closed weeks only",
   "notes": [

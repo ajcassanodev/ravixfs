@@ -1,6 +1,7 @@
 """ravixfs - NFL defensive Prime5 league site."""
 import json
 import os
+import random
 import secrets
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlunparse
@@ -302,6 +303,20 @@ def _is_staging_host(host: str) -> bool:
 # stale or empty copy. The final window is the exception: it headlines
 # (and posts) once closed even with no points, since it carries the
 # week's final record and the season standings.
+#
+# VARIETY: each situation (first lead, lead change, extends, holds, tie,
+# break-the-tie, final) has a small family of voices in
+# _headline_for_window; the pick is seeded per window (season + week +
+# window date/part), so the ticker never flickers on refresh but
+# different weeks/windows read differently. Finals are margin-aware:
+# close (margin <= 1.0) reads like a squeaker, a runaway (margin >= 5.0)
+# reads like one — weekly totals usually land ~5-15 pts.
+#
+# TIE RULE: the headline never claims a sole lead when the top of the
+# leaderboard is tied (entries[0] is just sort order on a tie). A tied
+# top reads as a tie ("tied on top" / "dead heat"), a lead change into
+# a tie reads as caught, and breaking a tie reads as breaking it. A
+# 0.0-0.0 top is not a tie — it falls through to the old wording.
 
 def _window_key(kickoff_utc):
     """((ET date, daypart), kickoff datetime) for a kickoff ISO string."""
@@ -428,62 +443,287 @@ def _first_names(totals):
     return first
 
 
-def _headline_for_window(week: int, active, is_final: bool) -> str:
+def _headline_seed(season: int, week: int, active) -> random.Random:
+    """Deterministic voice picker for one window.
+
+    Seeded on season + week + the window's (date, daypart), so the same
+    window always reads the same (the ticker re-renders every 60s and
+    News posts are generated once) while different weeks/windows usually
+    read differently. Never unseeded randomness or time.
+    """
+    key = active.get("key")
+    src = f"{key[0][0].isoformat()}:{key[0][1]}" if key else active.get("label", "")
+    return random.Random(f"headline-{season}-{week}-{src}")
+
+
+def _tie_names(first, names):
+    """'A and B' / 'A, B and C' for the tied leaders, first names."""
+    ns = [first(n) for n in names]
+    if len(ns) == 2:
+        return f"{ns[0]} and {ns[1]}"
+    return ", ".join(ns[:-1]) + f" and {ns[-1]}"
+
+
+def _headline_for_window(week: int, active, is_final: bool, season: int = 0) -> str:
     """The ticker headline text for one completed window, judged on the
-    leaderboard as of that window's end (active['entries'])."""
+    leaderboard as of that window's end (active['entries']).
+
+    Voices rotate per situation (first lead, lead change, extends,
+    holds, tie, break-the-tie, final) via a per-window seed, and finals
+    read their margin (close <= 1.0, blowout >= 5.0). The tie rule: a
+    tied top never reads as a sole lead.
+    """
     entries = active["entries"]
+    if not entries:
+        return ""
     totals = {e["name"]: e["points"] for e in entries}
     first = _first_names(totals)
     leader = entries[0]["name"]
     runner = entries[1]["name"] if len(entries) > 1 else None
     before = {n: round(totals[n] - active["gains"].get(n, 0.0), 2)
               for n in totals}
-    leader_before = (max(before, key=before.get)
-                     if any(v > 0 for v in before.values()) else None)
+    before_top = max(before.values()) if before else 0.0
+    # Leaders before this window: [] when nobody had scored yet, one
+    # name for a sole leader, several when the top was already tied.
+    before_leaders = ([n for n, v in before.items() if v == before_top]
+                      if before_top > 0 else [])
+    top_score = entries[0]["points"]
+    # Tied on top now (only when somebody has actually scored — a
+    # 0.0-0.0 top is not a tie).
+    tied_now = ([e["name"] for e in entries if e["points"] == top_score]
+                if top_score > 0 else [])
     top = None
     if active["players"]:
         top = max(active["players"].values(), key=lambda d: d["pts"])
     desc = _headline_desc(top["stats"]) if top else ""
-
-    if is_final:
-        a = totals[leader]
-        b = totals[runner] if runner else 0.0
-        if runner is None:
-            lead_clause = f"{first(leader)} wins it, {a:.1f}"
-        elif leader_before and leader_before != leader:
-            lead_clause = f"{first(leader)} beats {first(runner)} {a:.1f}–{b:.1f}"
-        else:
-            lead_clause = f"{first(leader)} holds off {first(runner)} {a:.1f}–{b:.1f}"
-        if top and top["pts"] >= 1.0:
-            if leader in top["owners"]:
-                tail = f"{top['name']}'s {desc} seals it"
-            else:
-                tail = (f"{top['name']}'s {desc} ({top['pts']:.1f} pts) "
-                        f"headlines the finale")
-            return f"WEEK {week} FINAL — {lead_clause}; {tail}"
-        return f"WEEK {week} FINAL — {lead_clause}"
-
+    rng = _headline_seed(season, week, active)
     label = active["label"]
     player_clause = ""
     if top and top["pts"] >= 1.0:
         player_clause = f"{top['name']}'s {desc} ({top['pts']:.1f} pts)"
     owned = bool(top) and leader in top["owners"]
-    if leader_before is None:
-        verb = f"puts {first(leader)} on top early" if owned else None
-        stmt = f"{first(leader)} leads early"
-    elif leader_before != leader:
-        verb = f"lifts {first(leader)} into the lead" if owned else None
-        stmt = f"{first(leader)} takes the lead"
-    else:
-        verb = None
-        stmt = (f"{first(leader)} pads the lead"
-                if active["gains"].get(leader, 0) > 0
-                else f"{first(leader)} stays on top")
-    if player_clause and verb:
-        return f"{label} — {player_clause} {verb}"
+
+    if is_final:
+        a = totals[leader]
+        b = totals[runner] if runner else 0.0
+        margin = round(a - b, 2)
+        if len(tied_now) >= 2:
+            tied = _tie_names(first, tied_now)
+            if len(tied_now) == 2:
+                clause = rng.choice([
+                    f"{tied} finish tied at {a:.1f}",
+                    f"dead heat — {tied} level at {a:.1f}",
+                    f"{tied} can't be separated at {a:.1f}",
+                ])
+            else:
+                n = len(tied_now)
+                clause = rng.choice([
+                    f"{'three-way' if n == 3 else f'{n}-way'} tie on top "
+                    f"at {a:.1f}",
+                    f"{tied} finish level at {a:.1f}",
+                ])
+            if top and top["pts"] >= 1.0:
+                tail = rng.choice([
+                    f"{top['name']}'s {desc} ({top['pts']:.1f} pts) "
+                    "can't break the tie",
+                    f"{top['name']}'s {desc} leaves it level",
+                ])
+                return f"WEEK {week} FINAL — {clause}; {tail}"
+            return f"WEEK {week} FINAL — {clause}"
+        if runner is None:
+            lead_clause = f"{first(leader)} wins it, {a:.1f}"
+        elif a == 0.0:
+            # Scoreless week: no winner to name — keep the old neutral
+            # wording rather than "edges by 0.0" or a tie claim.
+            lead_clause = (f"{first(leader)} holds off {first(runner)} "
+                           f"{a:.1f}–{b:.1f}")
+        else:
+            # A new leader at the end (not in the before-top set) vs the
+            # same leader holding on — breaking a before-tie counts as a
+            # new leader here, since the week still ends with one winner.
+            changed = not before_leaders or leader not in before_leaders
+            if changed:
+                close_opts = [
+                    f"{first(leader)} edges {first(runner)} by {margin:.1f}",
+                    f"{first(leader)} survives {first(runner)} "
+                    f"{a:.1f}–{b:.1f} by a hair",
+                    f"{first(leader)} beats {first(runner)} {a:.1f}–{b:.1f}",
+                ]
+                mid_opts = [
+                    f"{first(leader)} beats {first(runner)} {a:.1f}–{b:.1f}",
+                    f"{first(leader)} takes it {a:.1f}–{b:.1f} "
+                    f"over {first(runner)}",
+                ]
+                blow_opts = [
+                    f"{first(leader)} cruises past {first(runner)} "
+                    f"{a:.1f}–{b:.1f}",
+                    f"{first(leader)} runs away with it, {a:.1f}–{b:.1f}",
+                    f"{first(leader)} beats {first(runner)} {a:.1f}–{b:.1f}",
+                ]
+            else:
+                close_opts = [
+                    f"{first(leader)} holds off {first(runner)} "
+                    f"{a:.1f}–{b:.1f}",
+                    f"{first(leader)} edges {first(runner)} by {margin:.1f}",
+                    f"{first(leader)} survives {first(runner)} "
+                    f"{a:.1f}–{b:.1f} by a hair",
+                ]
+                mid_opts = [
+                    f"{first(leader)} holds off {first(runner)} "
+                    f"{a:.1f}–{b:.1f}",
+                    f"{first(leader)} takes it {a:.1f}–{b:.1f} "
+                    f"over {first(runner)}",
+                ]
+                blow_opts = [
+                    f"{first(leader)} cruises past {first(runner)} "
+                    f"{a:.1f}–{b:.1f}",
+                    f"{first(leader)} runs away with it, {a:.1f}–{b:.1f}",
+                    f"{first(leader)} holds off {first(runner)} "
+                    f"{a:.1f}–{b:.1f}",
+                ]
+            if margin <= 1.0:
+                lead_clause = rng.choice(close_opts)
+            elif margin >= 5.0:
+                lead_clause = rng.choice(blow_opts)
+            else:
+                lead_clause = rng.choice(mid_opts)
+        if top and top["pts"] >= 1.0:
+            if leader in top["owners"]:
+                tail = rng.choice([
+                    f"{top['name']}'s {desc} seals it",
+                    f"{top['name']}'s {desc} the difference",
+                    f"{top['name']}'s {desc} delivers",
+                ])
+            else:
+                tail = rng.choice([
+                    f"{top['name']}'s {desc} ({top['pts']:.1f} pts) "
+                    "headlines the finale",
+                    f"{top['name']}'s {desc} ({top['pts']:.1f} pts) "
+                    "steals the finale spotlight",
+                ])
+            return f"WEEK {week} FINAL — {lead_clause}; {tail}"
+        return f"WEEK {week} FINAL — {lead_clause}"
+
+    # Non-final window. A tied top never reads as a sole lead.
+    if len(tied_now) >= 2:
+        tied = _tie_names(first, tied_now)
+        caught = (len(before_leaders) == 1
+                  and before_leaders[0] in tied_now)
+        was_tied = len(before_leaders) >= 2
+        if len(tied_now) == 2:
+            opts = [
+                f"{tied} tied on top",
+                f"dead heat at the top — {tied} level at {top_score:.1f}",
+            ]
+            if player_clause:
+                opts.append(f"{player_clause}; {tied} tied on top")
+                opts.append(f"{player_clause} — dead heat at the top")
+            if caught:
+                opts.append(
+                    f"{tied} tied on top — "
+                    f"{first(before_leaders[0])} caught at the top")
+            if was_tied:
+                opts.append(f"{tied} still tied on top")
+        else:
+            n = len(tied_now)
+            opts = [
+                f"{'three-way' if n == 3 else f'{n}-way'} tie on top "
+                f"at {top_score:.1f}",
+                f"{tied} tied on top",
+            ]
+            if player_clause:
+                opts.append(f"{player_clause}; "
+                            f"{'three-way' if n == 3 else f'{n}-way'} "
+                            "tie on top")
+        return f"{label} — {rng.choice(opts)}"
+
+    if not before_leaders:
+        # First lead of the week.
+        if owned:
+            body = rng.choice([
+                f"{player_clause} puts {first(leader)} on top early",
+                f"{top['name']} goes off for {top['pts']:.1f} and "
+                f"{first(leader)} jumps in front",
+                f"a {desc} from {top['name']} hands {first(leader)} "
+                "the early lead",
+                f"{first(leader)} rides {top['name']}'s {desc} into "
+                "first place",
+            ])
+        elif player_clause:
+            body = rng.choice([
+                f"{player_clause}; {first(leader)} leads early",
+                f"{player_clause} — {first(leader)} moves in front",
+            ])
+        else:
+            body = f"{first(leader)} leads early"
+        return f"{label} — {body}"
+
+    if len(before_leaders) >= 2:
+        # Broke a tie at the top.
+        if owned:
+            body = rng.choice([
+                f"{player_clause} — {first(leader)} breaks the tie",
+                f"{player_clause}; {first(leader)} breaks clear "
+                "of the tie",
+                f"{first(leader)} breaks the tie at the top",
+            ])
+        elif player_clause:
+            body = rng.choice([
+                f"{player_clause}; {first(leader)} breaks the tie",
+                f"{first(leader)} breaks the tie at the top",
+            ])
+        else:
+            body = rng.choice([
+                f"{first(leader)} breaks the tie",
+                f"{first(leader)} breaks clear at the top",
+            ])
+        return f"{label} — {body}"
+
+    before_leader = before_leaders[0]
+    if before_leader != leader:
+        # Lead change.
+        if owned:
+            body = rng.choice([
+                f"{player_clause} lifts {first(leader)} into the lead",
+                f"{player_clause}; {first(leader)} snatches the lead",
+                f"{first(leader)} leapfrogs {first(before_leader)} "
+                "into first",
+            ])
+        elif player_clause:
+            body = rng.choice([
+                f"{player_clause}; {first(leader)} takes the lead",
+                f"{player_clause} — {first(leader)} moves in front",
+            ])
+        else:
+            body = f"{first(leader)} takes the lead"
+        return f"{label} — {body}"
+
+    # Same leader as before.
+    margin = round(totals[leader] - (totals[runner] if runner else 0.0), 2)
+    if active["gains"].get(leader, 0) > 0:
+        opts = [f"{first(leader)} pads the lead"]
+        if runner:
+            opts.append(
+                f"{first(leader)} stretches the lead to {margin:.1f}")
+            opts.append(
+                f"{first(leader)} pulls away — {margin:.1f} clear now")
+        if player_clause:
+            body = rng.choice([f"{player_clause}; {o}" for o in opts])
+        else:
+            body = rng.choice(opts)
+        return f"{label} — {body}"
     if player_clause:
-        return f"{label} — {player_clause}; {stmt}"
-    return f"{label} — {stmt}"
+        body = rng.choice([
+            f"{player_clause}; {first(leader)} stays on top",
+            f"{top['name']} steals the show ({top['pts']:.1f} pts) but "
+            f"{first(leader)} still leads",
+        ])
+    else:
+        body = rng.choice([
+            f"{first(leader)} stays on top",
+            f"no change at the top — {first(leader)} still leads",
+        ])
+    return f"{label} — {body}"
 
 
 def _active_window(ordered):
@@ -511,7 +751,7 @@ def _ticker_headline(con, season: int, week: int, entries, member_lines) -> str:
     active = _active_window(ordered)
     if active is None:
         return ""
-    return _headline_for_window(week, active, active is ordered[-1])
+    return _headline_for_window(week, active, active is ordered[-1], season)
 
 
 def _subs_for_window(con, season: int, week: int, wkey, member_names):
@@ -635,7 +875,7 @@ def _ensure_news_posts(con, season: int, week: int, entries, member_lines):
             "headline, body, author, created_at) VALUES (?, ?, ?, 'auto', "
             "?, ?, 'Prime5 Wire', ?)",
             (season, week, wk,
-             _headline_for_window(week, w, is_final),
+             _headline_for_window(week, w, is_final, season),
              _news_body_for_window(con, season, week, w, is_final,
                                    member_lines),
              w["close"].strftime("%Y-%m-%dT%H:%M:%SZ")))
