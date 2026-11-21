@@ -245,6 +245,45 @@ class TestLeg1(unittest.TestCase):
         self.assertFalse(banked)
 
 
+class TestLeg1Hit(unittest.TestCase):
+    """leg1_hit (2026-11-21.5): the hit stint's details for the headlines
+    — player id, name, counted value and stats — or None on a miss.
+    leg1_banked delegates to it, so the existing TestLeg1 cases cover
+    the boolean behavior."""
+
+    def test_hit_returns_stint_details(self):
+        con = _con()
+        _seed_base(con)
+        _set_challenge(con, "tackles", 5, "5+ tackles by one player")
+        _five(con, 1, ["A1", "A2", "A3", "A4", "A5"])
+        _set_stats(con, "A1", WEEK, _stats(tackles=6, sacks=1))
+        hit = bonus.leg1_hit(con, 1, SEASON, WEEK)
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["player_id"], "A1")
+        self.assertEqual(hit["name"], "Alpha One")
+        self.assertEqual(hit["value"], 6)
+        self.assertEqual(hit["stats"]["tackles"], 6)
+
+    def test_hit_none_on_miss(self):
+        con = _con()
+        _seed_base(con)
+        _set_challenge(con, "tackles", 5, "5+ tackles by one player")
+        _five(con, 1, ["A1", "A2", "A3", "A4", "A5"])
+        _set_stats(con, "A1", WEEK, _stats(tackles=4))
+        self.assertIsNone(bonus.leg1_hit(con, 1, SEASON, WEEK))
+
+    def test_hit_names_turnover_stat(self):
+        con = _con()
+        _seed_base(con)
+        _set_challenge(con, "turnover_play", 1,
+                       "1+ turnover play by one player")
+        _pick(con, 1, "A1")
+        _set_stats(con, "A1", WEEK, _stats(interceptions=1, tackles=3))
+        hit = bonus.leg1_hit(con, 1, SEASON, WEEK)
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["stats"]["interceptions"], 1)
+
+
 class TestJudging(unittest.TestCase):
     def _tie_fixture(self):
         con = _con()

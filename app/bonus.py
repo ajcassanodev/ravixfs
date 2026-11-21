@@ -107,6 +107,26 @@ CREATE TABLE IF NOT EXISTS bonus_gambles (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (season, week, member_id)
 );
+-- Leg 1 bank events (Week 12 headlines, 2026-11-21): one row per member
+-- per week, written idempotently the first time a bank is observed (live
+-- during the window, or when finals land for solo-tackle / pass-defended
+-- challenges). The row is the dedup key for the ticker item and the
+-- Prime5 Wire announcement post (post_id); a member banks Leg 1 at most
+-- once per week. id order is observation order (first banker = lowest id).
+CREATE TABLE IF NOT EXISTS bonus_leg1_events (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  season      INTEGER NOT NULL,
+  week        INTEGER NOT NULL,
+  member_id   INTEGER NOT NULL REFERENCES members(id),
+  player_id   TEXT NOT NULL,
+  player_name TEXT NOT NULL,
+  value       REAL NOT NULL,
+  window_key  TEXT NOT NULL,
+  stat_key    TEXT NOT NULL DEFAULT '',
+  post_id     INTEGER,
+  observed_at TEXT NOT NULL,
+  UNIQUE (season, week, member_id)
+);
 """
 
 
@@ -227,22 +247,49 @@ def _stint_challenge_value(stats: dict, kind: str) -> float:
     return (stats.get(kind) or 0)
 
 
-def leg1_banked(con, member_id: int, season: int, week: int, challenge=None):
-    """(banked, hit_player_name, hit_value) for Leg 1, right now.
+def leg1_hit(con, member_id: int, season: int, week: int, challenge=None):
+    """The hit stint for Leg 1, right now, or None.
 
     Single-pick: one base stint's counted stats must clear the threshold.
     A subbed-out pick keeps only its banked stint; a replacement counts
     only from entry -- both fall out of member_week_stints naturally.
+    Returns {"player_id", "name", "value", "stats"} for the first stint
+    (lineup order) that clears it. Live-detectable for tackles, sacks
+    and turnover plays; solo_tackles / pass_defended only register once
+    finals land (Tank01 live cannot supply those columns).
     """
     challenge = challenge or challenge_for(con, season, week)
     if not challenge:
-        return False, None, 0.0
+        return None
     kind, threshold = challenge["kind"], challenge["threshold"]
     for st in base_stints(con, member_id, season, week):
         val = _stint_challenge_value(st["stats"], kind)
         if val >= threshold:
-            return True, st["name"], val
-    return False, None, 0.0
+            return {"player_id": st["player_id"], "name": st["name"],
+                    "value": val, "stats": dict(st["stats"])}
+    return None
+
+
+def leg1_banked(con, member_id: int, season: int, week: int, challenge=None):
+    """(banked, hit_player_name, hit_value) for Leg 1, right now."""
+    hit = leg1_hit(con, member_id, season, week, challenge)
+    if hit is None:
+        return False, None, 0.0
+    return True, hit["name"], hit["value"]
+
+
+def leg1_events(con, season: int, week: int) -> list:
+    """Recorded Leg 1 bank events for the week, in observation order
+    (first banker first). [] when the table predates this deploy."""
+    try:
+        rows = con.execute(
+            "SELECT e.*, m.name AS member_name FROM bonus_leg1_events e "
+            "JOIN members m ON m.id = e.member_id "
+            "WHERE e.season = ? AND e.week = ? ORDER BY e.id",
+            (season, week)).fetchall()
+    except Exception:
+        return []  # table predates this deploy
+    return [dict(r) for r in rows]
 
 
 # ------------------------------------------------------------------ gamble

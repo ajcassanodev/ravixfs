@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app import bonus as _bonus  # noqa: E402
 from app import db as _db  # noqa: E402
 from app import main as _main  # noqa: E402
 from app import scoring as _scoring  # noqa: E402
@@ -401,6 +402,258 @@ class TestTickerHeadlineEndToEnd(unittest.TestCase):
             "tied" in rows[0]["headline"].lower()
             or "dead heat" in rows[0]["headline"].lower(),
             rows[0]["headline"])
+
+
+def _seed_week12(con):
+    """Week 12 with two Leg 1 banks on live_stats rows (no finals):
+    Chris's Roquan Smith clears the 5-tackle challenge in the closed
+    Sunday 1 PM window; Tim's Fred Warner clears it in the open Sunday
+    night window. Kickoffs relative to now: the 1 PM game closed ~30h
+    ago, the night game kicked off ~1h ago (close ~2.5h out), the
+    Monday game is ~24h out so the pick week stays 12. Both hit
+    players also record a sack so the window's top player clears 1.0
+    pts (the headline's player clause needs it)."""
+    con.execute(
+        "INSERT INTO members (id, name, pick_token, is_test) VALUES "
+        "(1, 'Adam Cassano', 't-adam', 0), "
+        "(2, 'Chris Cassano', 't-chris', 0), "
+        "(3, 'Tim Biroscak', 't-tim', 0), "
+        "(4, 'CPU Smart', 't-smart', 1), "
+        "(5, 'CPU Random', 't-rand', 1)")
+    con.execute(
+        "INSERT INTO players (player_id, name, team, position, "
+        "position_group, status) VALUES "
+        "('smith', 'Roquan Smith', 'BAL', 'LB', 'LB', 'ACT'), "
+        "('warner', 'Fred Warner', 'SF', 'LB', 'LB', 'ACT'), "
+        "('watt', 'T.J. Watt', 'PIT', 'DE', 'DL', 'ACT')")
+    now = datetime.now(timezone.utc)
+    sun1 = (now - timedelta(hours=30)).isoformat()
+    snf = (now - timedelta(hours=1)).isoformat()
+    mnf = (now + timedelta(hours=24)).isoformat()
+    con.execute(
+        "INSERT INTO games (season, week, away_team, home_team, "
+        "kickoff_utc) VALUES "
+        "(?, 12, 'CLE', 'BAL', ?), (?, 12, 'SEA', 'SF', ?), "
+        "(?, 12, 'PIT', 'CIN', ?)",
+        (SEASON, sun1, SEASON, snf, SEASON, mnf))
+    for mid, pid in ((2, "smith"), (3, "warner"), (1, "watt")):
+        con.execute(
+            "INSERT INTO weekly_picks (member_id, player_id, season, "
+            "week, submitted_at, source, is_bonus) VALUES "
+            "(?, ?, ?, 12, '2026-11-29T12:00:00+00:00', 'manual', 0)",
+            (mid, pid, SEASON))
+    con.execute(
+        "INSERT INTO bonus_challenges (season, week, kind, threshold, "
+        "label, drawn_at) VALUES (?, 12, 'tackles', 5, "
+        "'5+ tackles by one player', '2026-11-24T00:00:00+00:00')",
+        (SEASON,))
+    for pid in ("smith", "warner"):
+        con.execute(
+            "INSERT INTO live_stats (player_id, season, week, tackles, "
+            "sacks, interceptions, forced_fumbles, fumble_recoveries, "
+            "safeties, def_tds, solo_tackles, pass_defended) VALUES "
+            "(?, ?, 12, 5, 1, 0, 0, 0, 0, 0, 0, 0)",
+            (pid, SEASON))
+    con.commit()
+
+
+def _leg1_posts(con, week=12):
+    return con.execute(
+        "SELECT * FROM news_posts WHERE season = ? AND week = ? "
+        "AND kind = 'leg1' ORDER BY id", (SEASON, week)).fetchall()
+
+
+class TestCompletedChallenge(unittest.TestCase):
+    """Completed challenges in the headlines (2026-11-21.5): a Leg 1
+    bank shows live in the ticker as COMPLETED CHALLENGE, gets a quick
+    Prime5 Wire announcement per banker, and folds into the window's
+    headline + recap at close. Driven through the real paths
+    (_ticker_data, _headline_for_window, _ensure_news_posts) on a
+    seeded DB."""
+
+    def test_live_ticker_item_and_announcement_posts(self):
+        con = _e2e_con()
+        _seed_week12(con)
+        d = _main._ticker_data(con, SEASON, include_test=True)
+        # The open night window's bank scrolls live; the closed 1 PM
+        # window's bank already folded into its (published) recap.
+        items = d["leg1_news"]
+        self.assertEqual(len(items), 1, items)
+        self.assertIn("Tim", items[0]["text"])
+        self.assertIn("Fred Warner", items[0]["text"])
+        # It is Tim's bank, not Chris's — Chris's player must not appear
+        # (his name may still appear as the first banker in a "joins …"
+        # voice, which is correct).
+        self.assertNotIn("Roquan Smith", items[0]["text"])
+        # One announcement post per banker, each naming its member.
+        posts = _leg1_posts(con)
+        self.assertEqual(len(posts), 2)
+        by_member = {}
+        for ev in _bonus.leg1_events(con, SEASON, 12):
+            post = next(p for p in posts if p["id"] == ev["post_id"])
+            by_member[ev["member_name"]] = post
+        self.assertEqual(set(by_member), {"Chris Cassano", "Tim Biroscak"})
+        self.assertIn("Chris", by_member["Chris Cassano"]["headline"])
+        self.assertIn("Tim", by_member["Tim Biroscak"]["headline"])
+        self.assertIn("Roquan Smith", by_member["Chris Cassano"]["body"])
+        self.assertIn("Leg 2 is now unlocked",
+                      by_member["Chris Cassano"]["body"])
+
+    def test_item_leaves_once_window_report_published(self):
+        con = _e2e_con()
+        _seed_week12(con)
+        d = _main._ticker_data(con, SEASON, include_test=True)
+        self.assertEqual(len(d["leg1_news"]), 1)
+        # Simulate the night window's recap going out (what
+        # _ensure_news_posts does at close): the item must leave.
+        wk = con.execute(
+            "SELECT window_key FROM bonus_leg1_events WHERE member_id = 3"
+            ).fetchone()["window_key"]
+        con.execute(
+            "INSERT INTO news_posts (season, week, window_key, kind, "
+            "headline, body, author, created_at) VALUES "
+            "(?, 12, ?, 'auto', 'x', '', 'Prime5 Wire', "
+            "'2026-11-29T00:00:00Z')", (SEASON, wk))
+        con.commit()
+        d2 = _main._ticker_data(con, SEASON, include_test=True)
+        self.assertEqual(d2["leg1_news"], [])
+
+    def test_no_duplicates_on_repeated_builds(self):
+        con = _e2e_con()
+        _seed_week12(con)
+        for _ in range(3):
+            _main._ticker_data(con, SEASON, include_test=True)
+        n_ev = con.execute(
+            "SELECT COUNT(*) AS n FROM bonus_leg1_events").fetchone()["n"]
+        self.assertEqual(n_ev, 2)
+        self.assertEqual(len(_leg1_posts(con)), 2)
+
+    def test_wording_deterministic_and_varied(self):
+        con = _e2e_con()
+        _seed_week12(con)
+        d1 = _main._ticker_data(con, SEASON, include_test=True)
+        d2 = _main._ticker_data(con, SEASON, include_test=True)
+        self.assertEqual([i["text"] for i in d1["leg1_news"]],
+                         [i["text"] for i in d2["leg1_news"]])
+        # Same member+window always reads the same; different members
+        # read differently across a sweep (seeded per member).
+        first = lambda n: n.split()[0]
+        challenge = {"kind": "tackles", "threshold": 5}
+        seen = set()
+        for mid in range(1, 25):
+            ev = {"member_id": mid, "member_name": "Member",
+                  "player_name": "Roquan Smith", "value": 5,
+                  "window_key": "2026-11-29:early", "stat_key": "tackles"}
+            seen.add(_main._leg1_ticker_text(
+                SEASON, 12, ev, 3, "Chris", first, challenge))
+        self.assertGreaterEqual(len(seen), 2, seen)
+
+    def test_foldin_in_headline_and_recap(self):
+        con = _e2e_con()
+        _seed_week12(con)
+        d = _main._ticker_data(con, SEASON, include_test=True)
+        h = d["headline"]
+        self.assertIn("Chris", h)
+        tail = h.split(" — ")[-1].lower()
+        self.assertTrue(
+            "completes the challenge" in tail
+            or "clears the challenge" in tail
+            or tail.endswith("banks it"), h)
+        rows = con.execute(
+            "SELECT body FROM news_posts WHERE season = ? AND week = 12 "
+            "AND kind = 'auto'", (SEASON,)).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertIn("Completed challenges:", rows[0]["body"])
+        self.assertIn("Chris Cassano", rows[0]["body"])
+        self.assertIn("Roquan Smith", rows[0]["body"])
+
+    def test_foldin_unit(self):
+        a = _thursday_tie()
+        a["leg1"] = [{"member_name": "Chris Cassano",
+                      "player_name": "Will Anderson Jr.", "value": 5,
+                      "window_key": "2026-11-19:night",
+                      "stat_key": "tackles"}]
+        h = _main._headline_for_window(11, a, False, SEASON)
+        tail = h.split(" — ")[-1].lower()
+        self.assertTrue(
+            "completes the challenge" in tail
+            or "clears the challenge" in tail
+            or tail.endswith("banks it"), h)
+        # No events: the headline is exactly the base headline.
+        h2 = _main._headline_for_window(11, _thursday_tie(), False, SEASON)
+        a2 = _thursday_tie()
+        a2["leg1"] = []
+        self.assertEqual(
+            h2, _main._headline_for_window(11, a2, False, SEASON))
+
+
+class TestSoloTacklesFinalsOnly(unittest.TestCase):
+    """A solo-tackles challenge cannot bank on live-only stats: Tank01
+    never supplies the column, so the bank waits for finals."""
+
+    def _seed(self, con):
+        con.execute(
+            "INSERT INTO members (id, name, pick_token, is_test) VALUES "
+            "(1, 'Adam Cassano', 't-adam', 0), "
+            "(2, 'Chris Cassano', 't-chris', 0)")
+        con.execute(
+            "INSERT INTO players (player_id, name, team, position, "
+            "position_group, status) VALUES "
+            "('warner', 'Fred Warner', 'SF', 'LB', 'LB', 'ACT'), "
+            "('watt', 'T.J. Watt', 'PIT', 'DE', 'DL', 'ACT')")
+        now = datetime.now(timezone.utc)
+        snf = (now - timedelta(hours=1)).isoformat()
+        mnf = (now + timedelta(hours=24)).isoformat()
+        con.execute(
+            "INSERT INTO games (season, week, away_team, home_team, "
+            "kickoff_utc) VALUES "
+            "(?, 12, 'SEA', 'SF', ?), (?, 12, 'PIT', 'CIN', ?)",
+            (SEASON, snf, SEASON, mnf))
+        con.execute(
+            "INSERT INTO weekly_picks (member_id, player_id, season, "
+            "week, submitted_at, source, is_bonus) VALUES "
+            "(2, 'warner', ?, 12, '2026-11-29T12:00:00+00:00', 'manual', 0)",
+            (SEASON,))
+        con.execute(
+            "INSERT INTO bonus_challenges (season, week, kind, threshold, "
+            "label, drawn_at) VALUES (?, 12, 'solo_tackles', 4, "
+            "'4+ solo tackles by one player', '2026-11-24T00:00:00+00:00')",
+            (SEASON,))
+        # Tank01-style live row: tackles + a sack, but solo_tackles 0 —
+        # the live feed cannot supply the column.
+        con.execute(
+            "INSERT INTO live_stats (player_id, season, week, tackles, "
+            "sacks, interceptions, forced_fumbles, fumble_recoveries, "
+            "safeties, def_tds, solo_tackles, pass_defended) VALUES "
+            "('warner', ?, 12, 6, 1, 0, 0, 0, 0, 0, 0, 0)", (SEASON,))
+        con.commit()
+
+    def test_no_bank_on_live_only(self):
+        con = _e2e_con()
+        self._seed(con)
+        _main._ticker_data(con, SEASON, include_test=True)
+        self.assertEqual(
+            con.execute("SELECT COUNT(*) AS n FROM bonus_leg1_events")
+            .fetchone()["n"], 0)
+        self.assertEqual(len(_leg1_posts(con)), 0)
+
+    def test_bank_once_finals_land(self):
+        con = _e2e_con()
+        self._seed(con)
+        _main._ticker_data(con, SEASON, include_test=True)
+        con.execute(
+            "INSERT INTO weekly_stats (player_id, season, week, tackles, "
+            "sacks, interceptions, forced_fumbles, fumble_recoveries, "
+            "safeties, def_tds, solo_tackles, pass_defended) VALUES "
+            "('warner', ?, 12, 6, 1, 0, 0, 0, 0, 0, 4, 0)", (SEASON,))
+        con.commit()
+        d = _main._ticker_data(con, SEASON, include_test=True)
+        self.assertEqual(
+            con.execute("SELECT COUNT(*) AS n FROM bonus_leg1_events")
+            .fetchone()["n"], 1)
+        self.assertEqual(len(_leg1_posts(con)), 1)
+        self.assertEqual(len(d["leg1_news"]), 1)
+        self.assertIn("Chris", d["leg1_news"][0]["text"])
 
 
 if __name__ == "__main__":

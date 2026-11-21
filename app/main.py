@@ -3,7 +3,7 @@ import json
 import os
 import random
 import secrets
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlunparse
 
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -432,6 +432,18 @@ def _week_windows(con, season: int, week: int, entries, member_lines):
         w["entries"] = sorted(
             ({"name": n, "points": p} for n, p in running.items()),
             key=lambda e: e["points"], reverse=True)
+    # Completed Leg 1 challenges, attached per window for the headline
+    # fold-in and the recap body. The events table predates some DBs,
+    # so a missing table just means no challenges yet.
+    try:
+        ev_by_window = {}
+        for ev in _bonus.leg1_events(con, season, week):
+            ev_by_window.setdefault(ev["window_key"], []).append(ev)
+        for w in ordered:
+            w["leg1"] = ev_by_window.get(_window_key_str(w["key"]), [])
+    except Exception:
+        for w in ordered:
+            w["leg1"] = []
     return ordered
 
 
@@ -478,7 +490,229 @@ def _tie_names(first, names):
     return ", ".join(ns[:-1]) + f" and {ns[-1]}"
 
 
+# ---- Completed challenges in the headlines ---------------------------
+# When a member banks Leg 1 (clears the week's challenge with one base
+# pick), the bank is an event, not just a number: it shows live in the
+# ticker as a COMPLETED CHALLENGE item, gets a quick Prime5 Wire
+# announcement post, and folds into the window's headline + recap once
+# the window closes. Wording rotates (Adam, Nov 21): several voices per
+# situation (first banker, second, room to spare), seeded per
+# (season, week, window, member) like _headline_seed, so a bank's copy
+# never flickers on the 60s refresh but reads differently across weeks
+# and members. Events live in bonus_leg1_events (bonus.py), one row per
+# member per week, written idempotently when first observed during
+# ticker build (_observe_leg1_banks) — the same lazy pattern as
+# _ensure_news_posts, no scheduled job.
+
+def _ordinal(n) -> str:
+    """'1st' / '2nd' / '3rd' / '5th' for a counted value."""
+    try:
+        n = int(n)
+    except Exception:
+        return f"{n}"
+    if 10 <= n % 100 <= 20:
+        suf = "th"
+    else:
+        suf = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suf}"
+
+
+def _challenge_hit_desc(kind, stats, value):
+    """(count phrase, ordinal phrase) for the stat that cleared Leg 1.
+
+    e.g. tackles 5 -> ("5 tackles", "5th tackle"). A turnover play names
+    the actual stat (interception / forced fumble / fumble recovery) when
+    exactly one did it; a multi-play total reads as turnover plays.
+    """
+    stats = stats or {}
+    v = value or 0
+
+    def _g(x):
+        return f"{x:g}"
+
+    if kind == "turnover_play":
+        if v == 1:
+            for col, sing in (
+                    ("interceptions", "interception"),
+                    ("forced_fumbles", "forced fumble"),
+                    ("fumble_recoveries", "fumble recovery")):
+                if (stats.get(col) or 0) >= 1:
+                    art = "an" if sing[0] in "aeiou" else "a"
+                    return f"{art} {sing}", f"1st {sing}"
+            return "a turnover play", "1st turnover play"
+        return f"{_g(v)} turnover plays", f"{_ordinal(v)} turnover play"
+    if kind == "sacks":
+        if v == 1:
+            return "a sack", "1st sack"
+        return f"{_g(v)} sacks", f"{_ordinal(v)} sack"
+    if kind == "solo_tackles":
+        if v == 1:
+            return "1 solo tackle", "1st solo tackle"
+        return f"{_g(v)} solo tackles", f"{_ordinal(v)} solo tackle"
+    if kind == "pass_defended":
+        if v == 1:
+            return "a pass defended", "1st pass defended"
+        return f"{_g(v)} passes defended", f"{_ordinal(v)} pass defended"
+    if v == 1:
+        return "1 tackle", "1st tackle"
+    return f"{_g(v)} tackles", f"{_ordinal(v)} tackle"
+
+
+def _challenge_hit_verb(kind, desc):
+    """'hits 5 tackles' / 'records a sack' / 'comes up with an
+    interception' — the verb that reads right for the stat."""
+    if kind in ("sacks", "pass_defended"):
+        return f"records {desc}"
+    if kind == "turnover_play":
+        return f"comes up with {desc}"
+    return f"hits {desc}"
+
+
+def _leg1_seed(season, week, window_key, member_id, what):
+    """Deterministic voice picker for one bank (mirrors _headline_seed).
+
+    Seeded on season + week + window + member, so the same bank always
+    reads the same while different weeks/windows/members usually read
+    differently. `what` separates the ticker item's stream from the
+    announcement post's, so the two never march in lockstep.
+    """
+    return random.Random(
+        f"leg1-{what}-{season}-{week}-{window_key}-{member_id}")
+
+
+def _leg1_window_label(window_key):
+    """'SUNDAY 1 PM' for a stored '2026-11-29:early' window key."""
+    try:
+        d, part = window_key.split(":")
+        return _window_label((date.fromisoformat(d), part))
+    except Exception:
+        return "that window"
+
+
+def _leg1_hit_parts(challenge, ev):
+    """(desc, singular) for an event row, from its stored stat key."""
+    kind = (challenge or {}).get("kind", "tackles")
+    stat_key = ev.get("stat_key") or kind
+    return _challenge_hit_desc(
+        kind, {stat_key: ev["value"]}, ev["value"])
+
+
+def _leg1_ticker_text(season, week, ev, rank, first_banker, first, challenge):
+    """One COMPLETED CHALLENGE ticker item's text (after the tag).
+
+    ev: a leg1_events row (member_name, player_name, value, window_key).
+    rank: 1-based banker order for the week (1 = first to clear it).
+    first_banker: the first banker's first name, for the 'joins …' voice.
+    first: the _first_names lookup. Voices rotate per situation; the
+    pick is seeded per member+window.
+    """
+    kind = (challenge or {}).get("kind", "tackles")
+    threshold = (challenge or {}).get("threshold", 0) or 0
+    desc, singular = _leg1_hit_parts(challenge, ev)
+    verb = _challenge_hit_verb(kind, desc)
+    who = first(ev["member_name"])
+    player = ev["player_name"]
+    rng = _leg1_seed(season, week, ev["window_key"], ev["member_id"],
+                     "ticker")
+    if ev["value"] >= threshold + 2:
+        # Cleared it with room to spare (e.g. 7 tackles vs a 5 threshold).
+        return rng.choice([
+            f"{who} clears it with room to spare — {desc} by {player}",
+            f"{player} racks up {desc} — {who} clears it with room to spare",
+        ])
+    if rank == 1:
+        return rng.choice([
+            f"{who} first to clear it — {desc} by {player}",
+            f"{who} banks it — {player} {verb}",
+            f"First to clear it — {who}, {desc} by {player}",
+        ])
+    if rank == 2:
+        return rng.choice([
+            f"{who} joins {first_banker} — {desc} by {player}",
+            f"{who} second to complete it — {desc} by {player}",
+            f"{player}'s {singular} seals it for {who}",
+        ])
+    return rng.choice([
+        f"{who} completes the challenge — {desc} by {player}",
+        f"{player}'s {singular} seals it for {who}",
+        f"{who} clears it — {desc} by {player}",
+    ])
+
+
+def _leg1_post_headline(season, week, ev, rank, first_banker, first, challenge):
+    """Headline for the quick Prime5 Wire announcement post per banker."""
+    kind = (challenge or {}).get("kind", "tackles")
+    threshold = (challenge or {}).get("threshold", 0) or 0
+    desc, _singular = _leg1_hit_parts(challenge, ev)
+    who = first(ev["member_name"])
+    player = ev["player_name"]
+    rng = _leg1_seed(season, week, ev["window_key"], ev["member_id"], "post")
+    if ev["value"] >= threshold + 2:
+        return rng.choice([
+            f"CHALLENGE COMPLETED — {who} clears it with room to spare",
+            f"CHALLENGE COMPLETED — {player} racks up {desc} for {who}",
+        ])
+    if rank == 1:
+        return rng.choice([
+            f"CHALLENGE COMPLETED — {who} first to clear it",
+            f"CHALLENGE COMPLETED — {who} clears the Week {week} challenge",
+        ])
+    if rank == 2:
+        return rng.choice([
+            f"{who} joins {first_banker} — {player} delivers {desc}",
+            f"CHALLENGE COMPLETED — {who} second to complete it",
+        ])
+    return rng.choice([
+        f"CHALLENGE COMPLETED — {who} clears the Week {week} challenge",
+        f"{who} completes the challenge — {desc} by {player}",
+    ])
+
+
+def _leg1_post_body(season, week, ev, challenge):
+    """Body for the quick announcement post: who, what cleared it, and
+    that Leg 2 is now unlocked."""
+    _desc, singular = _leg1_hit_parts(challenge, ev)
+    label = _leg1_window_label(ev["window_key"])
+    return (f"{ev['player_name']}'s {singular} ({label}) completes the "
+            f"Week {week} challenge for {ev['member_name']}. Leg 2 is now "
+            "unlocked — beat CPU Smart for a 2nd bonus pick, or cash out "
+            "for 1.")
+
+
 def _headline_for_window(week: int, active, is_final: bool, season: int = 0) -> str:
+    """Ticker headline for one completed window, plus the Leg 1 fold-in.
+
+    The base headline judges the leaderboard as of the window's end; when
+    members completed the week's challenge in this window (active['leg1'],
+    attached by _week_windows), a clause names them ('— Chris completes
+    the challenge'). The clause is seeded per window like the base
+    voices, so archived headlines stay stable.
+    """
+    base = _headline_for_window_base(week, active, is_final, season)
+    events = active.get("leg1") or []
+    if not base or not events:
+        return base
+    totals = {e["name"]: e["points"] for e in active["entries"]}
+    first = _first_names(totals)
+    rng = _headline_seed(season, week, active)
+    names = [ev["member_name"] for ev in events]
+    if len(names) == 1:
+        who = first(names[0])
+        clause = rng.choice([
+            f"{who} completes the challenge",
+            f"{who} clears the challenge",
+            f"{who} banks it",
+        ])
+    else:
+        who = _tie_names(first, names)
+        clause = rng.choice([
+            f"{who} complete the challenge",
+            f"{who} clear the challenge",
+        ])
+    return f"{base} — {clause}"
+
+
+def _headline_for_window_base(week: int, active, is_final: bool, season: int = 0) -> str:
     """The ticker headline text for one completed window, judged on the
     leaderboard as of that window's end (active['entries']).
 
@@ -828,6 +1062,19 @@ def _news_body_for_window(con, season: int, week: int, w,
                 f"{o['out_name']} +{out_after:.1f} after → "
                 f"net {o['net']:+.1f} · {verdict}")
         blocks.append("\n".join(lines))
+    leg1 = w.get("leg1") or []
+    if leg1:
+        try:
+            challenge = _bonus.challenge_for(con, season, week)
+        except Exception:
+            challenge = None
+        kind = (challenge or {}).get("kind", "tackles")
+        lines = ["Completed challenges:"]
+        for ev in leg1:
+            desc, _sing = _challenge_hit_desc(
+                kind, {ev.get("stat_key") or kind: ev["value"]}, ev["value"])
+            lines.append(f"• {ev['member_name']} — {ev['player_name']}, {desc}")
+        blocks.append("\n".join(lines))
     if entries:
         blocks.append(f"Week {week} leaderboard:\n" + " · ".join(
             f"{i}. {e['name']} {e['points']:.1f}"
@@ -904,6 +1151,112 @@ def _ensure_news_posts(con, season: int, week: int, entries, member_lines):
     return existing, active_id, ordered
 
 
+def _hit_stat_key(kind, stats):
+    """The stat column that cleared the challenge, for the event row.
+
+    For a turnover_play the value is a composite, so name the actual
+    stat (interception / forced fumble / fumble recovery); every other
+    kind reads its own column.
+    """
+    if kind == "turnover_play":
+        for col in _bonus.TURNOVER_COLS:
+            if (stats or {}).get(col) or 0:
+                return col
+        return "turnover_play"
+    return kind
+
+
+def _observe_leg1_banks(con, season: int, week: int, include_test: bool):
+    """Detect first-time Leg 1 banks for the week, record them, and post
+    the quick Prime5 Wire announcement per banker.
+
+    Lazy, like _ensure_news_posts: runs during ticker build (every
+    dashboard load), not as a scheduled job. Idempotent — one event row
+    and one announcement post per member per week (UNIQUE on the event
+    row; a second process racing the same bank hits INSERT OR IGNORE).
+    Banks are detectable live for tackles, sacks and turnover plays;
+    solo_tackles / pass_defended only register once finals land. The
+    event's window is the hit player's game kickoff window, and
+    candidates are recorded in window order so the banker order (id)
+    reads chronologically. Returns the week's events, first banker
+    first. Never raises — the ticker must never break over challenge
+    news. (Choice over the poller: the ticker build is where recaps
+    already happen lazily, and banks need to surface within a minute of
+    the threshold being crossed, not on the 15-minute poller cycle.)
+    """
+    try:
+        challenge = _bonus.challenge_for(con, season, week)
+        if not challenge:
+            return []
+        existing = _bonus.leg1_events(con, season, week)
+        seen = {e["member_id"] for e in existing}
+        where = ("WHERE COALESCE(is_active, 1) = 1 " if include_test
+                 else "WHERE COALESCE(is_test, 0) = 0 "
+                 "AND COALESCE(is_active, 1) = 1 ")
+        names = {r["id"]: r["name"] for r in con.execute(
+            "SELECT id, name FROM members " + where)}
+        first = _first_names({n: 0.0 for n in names.values()})
+        cands = []
+        for mid, name in names.items():
+            if mid in seen:
+                continue
+            hit = _bonus.leg1_hit(con, mid, season, week, challenge)
+            if not hit:
+                continue
+            ko = _db.player_kickoff(con, hit["player_id"], season, week)
+            got = _window_key(ko) if ko else None
+            if not got:
+                continue
+            cands.append((got[1], mid, name, hit, _window_key_str(got[0])))
+        cands.sort(key=lambda c: (c[0], c[2]))
+        changed = False
+        for _ko, mid, name, hit, wk in cands:
+            rank = len(existing) + 1  # recorded events are all earlier
+            first_banker = (first(existing[0]["member_name"]) if existing
+                            else first(cands[0][2]))
+            stat_key = _hit_stat_key(challenge["kind"], hit["stats"])
+            now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            cur = con.execute(
+                "INSERT OR IGNORE INTO bonus_leg1_events "
+                "(season, week, member_id, player_id, player_name, value, "
+                "window_key, stat_key, observed_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (season, week, mid, hit["player_id"], hit["name"],
+                 hit["value"], wk, stat_key, now))
+            if cur.rowcount != 1:
+                continue  # another process recorded it first
+            ev = {"season": season, "week": week, "member_id": mid,
+                  "member_name": name, "player_id": hit["player_id"],
+                  "player_name": hit["name"], "value": hit["value"],
+                  "window_key": wk, "stat_key": stat_key}
+            post = con.execute(
+                "INSERT INTO news_posts (season, week, window_key, kind, "
+                "headline, body, author, created_at) VALUES (?, ?, NULL, "
+                "'leg1', ?, ?, 'Prime5 Wire', ?)",
+                (season, week,
+                 _leg1_post_headline(season, week, ev, rank, first_banker,
+                                     first, challenge),
+                 _leg1_post_body(season, week, ev, challenge), now))
+            con.execute(
+                "UPDATE bonus_leg1_events SET post_id = ? "
+                "WHERE season = ? AND week = ? AND member_id = ?",
+                (post.lastrowid, season, week, mid))
+            ev["id"] = cur.lastrowid
+            ev["post_id"] = post.lastrowid
+            existing.append(ev)
+            changed = True
+        if changed:
+            con.commit()
+        return existing
+    except Exception:
+        try:
+            con.rollback()
+        except Exception:
+            pass
+        import traceback
+        traceback.print_exc()
+        return []
+
+
 def _ticker_data(con, season: int, include_test: bool = False) -> dict:
     """Live points data: current (latest-scored) week.
 
@@ -963,6 +1316,9 @@ def _ticker_data(con, season: int, include_test: bool = False) -> dict:
         stamp = datetime.now(ZoneInfo("America/New_York")).strftime("%-I:%M %p ET")
     except Exception:
         stamp = datetime.now(timezone.utc).strftime("%H:%M UTC")
+    # Completed Leg 1 challenges: observe any banks first, so the
+    # headline fold-in and the recap bodies in this same build see them.
+    leg1_events = _observe_leg1_banks(con, season, week, include_test)
     try:
         headline = _ticker_headline(con, season, week, entries, member_lines)
     except Exception:
@@ -983,6 +1339,7 @@ def _ticker_data(con, season: int, include_test: bool = False) -> dict:
     # the feature is visible during the test pass, production hides them.
     # Once a window's report is out (published, or deleted by the admin),
     # that window's subs leave the ticker — the report is the record now.
+    reported = set()
     sub_news = []
     try:
         reported = set()
@@ -1021,6 +1378,29 @@ def _ticker_data(con, season: int, include_test: bool = False) -> dict:
                 break
     except Exception:
         sub_news = []  # the ticker must never break over sub news
+    # Completed Leg 1 challenges in this week, newest first: one ticker
+    # item per banker, tagged COMPLETED CHALLENGE. Same test-member rule
+    # as subs, same cap of 5, and the same rule that items leave once
+    # their window's report is published — the report becomes the record.
+    leg1_news = []
+    try:
+        challenge = _bonus.challenge_for(con, season, week)
+        totals = {e["name"]: e["points"] for e in entries}
+        first = _first_names(totals)
+        by_id = sorted(leg1_events, key=lambda e: e["id"])
+        rank_of = {e["id"]: i + 1 for i, e in enumerate(by_id)}
+        first_banker = first(by_id[0]["member_name"]) if by_id else ""
+        for ev in sorted(leg1_events, key=lambda e: e["id"], reverse=True):
+            if ev["window_key"] in reported:
+                continue
+            leg1_news.append({
+                "text": _leg1_ticker_text(
+                    season, week, ev, rank_of[ev["id"]], first_banker,
+                    first, challenge)})
+            if len(leg1_news) >= 5:
+                break
+    except Exception:
+        leg1_news = []  # the ticker must never break over challenge news
     # Correction notices: stat drops in the most recently reported window
     # scroll in the ticker (linking to the amended post) until the next
     # window's report goes out. Older corrections stay in their posts.
@@ -1055,7 +1435,7 @@ def _ticker_data(con, season: int, include_test: bool = False) -> dict:
     return {"week": week, "entries": entries, "live": live,
             "updated": stamp, "headline": headline,
             "headline_id": headline_id, "sub_news": sub_news,
-            "corrections": corrections}
+            "leg1_news": leg1_news, "corrections": corrections}
 
 
 @app.get("/ticker.json")

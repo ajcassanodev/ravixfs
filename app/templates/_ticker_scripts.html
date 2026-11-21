@@ -29,6 +29,9 @@
     (d.sub_news || []).forEach(function () {
       h += '<span class="ticker-sub"><span class="th-tag sub">SUB</span><span class="sub-text"></span></span>';
     });
+    (d.leg1_news || []).forEach(function () {
+      h += '<span class="ticker-leg1"><span class="th-tag">COMPLETED CHALLENGE</span><span class="leg1-text"></span></span>';
+    });
     (d.corrections || []).forEach(function () {
       h += '<span class="ticker-corr"><span class="th-tag corr">CORRECTION</span><a class="th-link"><span class="corr-text"></span></a></span>';
     });
@@ -76,6 +79,10 @@
     var subs = half.querySelectorAll('.sub-text');
     (d.sub_news || []).forEach(function (s, i) {
       if (subs[i]) subs[i].textContent = s.text;
+    });
+    var leg1s = half.querySelectorAll('.leg1-text');
+    (d.leg1_news || []).forEach(function (s, i) {
+      if (leg1s[i]) leg1s[i].textContent = s.text;
     });
     var corrs = half.querySelectorAll('.corr-text');
     (d.corrections || []).forEach(function (c, i) {

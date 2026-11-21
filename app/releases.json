@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-11-21",
+  "version": "2026-11-21.5",
+  "title": "Completed challenges join the headlines",
+  "notes": [
+   "When a member clears the week's challenge it now shows up live in the ticker as COMPLETED CHALLENGE, gets a quick Prime5 Wire announcement, and folds into that window's headline once the games are final",
+   "The wording is mixed up so it doesn't read the same every time — first to clear it, joins him, clears it with room to spare — and it never flickers on refresh"
+  ]
+ },
+ {
+  "date": "2026-11-21",
   "version": "2026-11-21.4",
   "title": "Leg 2 now needs Leg 1 first",
   "notes": [
