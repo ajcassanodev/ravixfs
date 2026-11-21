@@ -452,7 +452,21 @@ def _headline_seed(season: int, week: int, active) -> random.Random:
     read differently. Never unseeded randomness or time.
     """
     key = active.get("key")
-    src = f"{key[0][0].isoformat()}:{key[0][1]}" if key else active.get("label", "")
+    src = ""
+    if key:
+        try:
+            # Real shape from _week_windows: key = (date, part).
+            # Tolerate the ((date, part), ko) shape too so the seed
+            # string is identical either way.
+            first = key[0]
+            if isinstance(first, (tuple, list)):
+                src = f"{first[0].isoformat()}:{first[1]}"
+            else:
+                src = f"{first.isoformat()}:{key[1]}"
+        except Exception:
+            src = ""
+    if not src:
+        src = active.get("label", "")
     return random.Random(f"headline-{season}-{week}-{src}")
 
 
@@ -952,6 +966,8 @@ def _ticker_data(con, season: int, include_test: bool = False) -> dict:
     try:
         headline = _ticker_headline(con, season, week, entries, member_lines)
     except Exception:
+        import traceback
+        traceback.print_exc()
         headline = ""  # the ticker must never break over a headline
     headline_id = None
     posted, ordered = {}, []

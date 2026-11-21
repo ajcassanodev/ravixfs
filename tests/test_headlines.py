@@ -7,14 +7,18 @@ CPU Smart 6.4 tied with Chris Cassano 6.4 (both hold Will Anderson Jr.),
 which live read "puts CPU Smart on top early". Run with:
     python3 tests/test_headlines.py
 """
+import sqlite3
 import sys
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app import db as _db  # noqa: E402
 from app import main as _main  # noqa: E402
+from app import scoring as _scoring  # noqa: E402
 
+ROOT = Path(__file__).resolve().parent.parent
 SEASON = 2026
 
 
@@ -254,6 +258,149 @@ class TestSoleLeaderPreserved(unittest.TestCase):
         self.assertTrue("breaks the tie" in h or "breaks clear" in h, h)
         self.assertNotIn("tied on top", h.lower())
         self.assertNotIn("into the lead", h.lower())
+
+
+class TestRealWindowShape(unittest.TestCase):
+    """Nov 21, 2026 regression: _headline_seed read active['key'] as
+    ((date, part), ko) but _week_windows stores (date, part), so
+    key[0][0] raised TypeError on EVERY window and the ticker headline
+    went blank (swallowed by _ticker_data). The tests above built the
+    fabricated shape, so they never caught it."""
+
+    def test_real_key_shape_returns_tie_headline(self):
+        # key exactly as _week_windows builds it.
+        a = _thursday_tie(key=(date(2026, 11, 19), "night"))
+        h = _main._headline_for_window(11, a, False, SEASON)
+        self.assertTrue(h)
+        low = h.lower()
+        self.assertTrue("tied" in low or "dead heat" in low, h)
+        self.assertIn("CPU Smart", h)
+        self.assertIn("Chris", h)
+        self.assertNotIn("on top early", low)
+        self.assertNotIn("into the lead", low)
+
+    def test_seed_same_for_both_key_shapes(self):
+        # Both shapes must seed identically — the voice picks the
+        # earlier tests pinned stay the same.
+        real = _thursday_tie(key=(date(2026, 11, 19), "night"))
+        fab = _thursday_tie(key=((date(2026, 11, 19), "night"), None))
+        self.assertEqual(
+            _main._headline_seed(SEASON, 11, real).random(),
+            _main._headline_seed(SEASON, 11, fab).random())
+
+    def test_malformed_key_falls_back_to_label(self):
+        # A missing or malformed key must never raise — the label seeds it.
+        for bad in (None, "bogus", (None,), (date(2026, 11, 19),)):
+            a = dict(_thursday_tie(key=(date(2026, 11, 19), "night")))
+            a["key"] = bad
+            h = _main._headline_for_window(11, a, False, SEASON)
+            self.assertTrue(h, f"bad key {bad!r}")
+            self.assertTrue(
+                "tied" in h.lower() or "dead heat" in h.lower(), h)
+
+
+def _e2e_con():
+    """In-memory DB with the real schema, like test_vs_cpu.py."""
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    with open(ROOT / "schema.sql") as f:
+        con.executescript(f.read())
+    _db._migrate(con)
+    con.commit()
+    return con
+
+
+def _seed_week11(con):
+    """Week 11 as it was live Nov 21: Smart + Chris banked 6.4 Thursday
+    on Will Anderson Jr.; Adam holds a Sunday player (0.0 so far).
+
+    Kickoffs are relative to now so the test holds whenever it runs:
+    the Thursday game closed ~30h ago, the Sunday game is ~24h out
+    (so Thursday is the latest closed window with points, not final).
+    """
+    con.execute(
+        "INSERT INTO members (id, name, pick_token, is_test) VALUES "
+        "(1, 'Adam Cassano', 't-adam', 0), "
+        "(2, 'Chris Cassano', 't-chris', 0), "
+        "(3, 'CPU Smart', 't-smart', 1), "
+        "(4, 'CPU Random', 't-rand', 1)")
+    con.execute(
+        "INSERT INTO players (player_id, name, team, position, "
+        "position_group, status) VALUES "
+        "('anderson', 'Will Anderson Jr.', 'HOU', 'DE', 'DL', 'ACT'), "
+        "('watt', 'T.J. Watt', 'PIT', 'DE', 'DL', 'ACT')")
+    now = datetime.now(timezone.utc)
+    thu = (now - timedelta(hours=30)).isoformat()
+    sun = (now + timedelta(hours=24)).isoformat()
+    con.execute(
+        "INSERT INTO games (season, week, away_team, home_team, "
+        "kickoff_utc) VALUES "
+        "(?, 11, 'IND', 'HOU', ?), (?, 11, 'PIT', 'PHI', ?)",
+        (SEASON, thu, SEASON, sun))
+    for mid, pid in ((3, "anderson"), (2, "anderson"), (1, "watt")):
+        con.execute(
+            "INSERT INTO weekly_picks (member_id, player_id, season, "
+            "week, submitted_at, source, is_bonus) VALUES "
+            "(?, ?, ?, 11, '2026-11-19T12:00:00+00:00', 'manual', 0)",
+            (mid, pid, SEASON))
+    con.execute(
+        "INSERT INTO weekly_stats (player_id, season, week, tackles, "
+        "sacks, interceptions, forced_fumbles, fumble_recoveries, "
+        "safeties, def_tds) VALUES "
+        "('anderson', ?, 11, 4, 1, 0, 0, 0, 1, 0)",
+        (SEASON,))
+    con.commit()
+
+
+def _e2e_entries(con):
+    entries, member_lines = [], {}
+    for mid, name in con.execute("SELECT id, name FROM members ORDER BY name"):
+        pts, lines = _scoring.member_week_points(con, mid, SEASON, 11)
+        entries.append({"name": name, "points": pts})
+        member_lines[name] = lines
+    entries.sort(key=lambda e: e["points"], reverse=True)
+    return entries, member_lines
+
+
+class TestTickerHeadlineEndToEnd(unittest.TestCase):
+    """The headline through the real window-building path
+    (_week_windows -> _headline_for_window, and _ticker_data) on a
+    seeded DB — the gap the Nov 21 blank-ticker regression slipped
+    through."""
+
+    def test_ticker_headline_names_the_tie(self):
+        con = _e2e_con()
+        _seed_week11(con)
+        entries, member_lines = _e2e_entries(con)
+        self.assertEqual([e["points"] for e in entries],
+                         [6.4, 6.4, 0.0, 0.0])
+        h = _main._ticker_headline(con, SEASON, 11, entries, member_lines)
+        self.assertTrue(h)
+        low = h.lower()
+        # Some tie voices name the tied members, some just say dead heat;
+        # either way it must read as a tie, never a sole lead.
+        self.assertTrue("tied" in low or "dead heat" in low, h)
+        self.assertNotIn("on top early", low)
+        self.assertNotIn("into the lead", low)
+
+    def test_ticker_data_headline_and_news_post(self):
+        con = _e2e_con()
+        _seed_week11(con)
+        d = _main._ticker_data(con, SEASON, include_test=True)
+        h = d["headline"]
+        self.assertTrue(h)
+        low = h.lower()
+        self.assertTrue("tied" in low or "dead heat" in low, h)
+        self.assertIsNotNone(d["headline_id"])
+        rows = con.execute(
+            "SELECT headline FROM news_posts WHERE season = ? AND week = ?",
+            (SEASON, 11)).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["headline"], h)
+        self.assertTrue(
+            "tied" in rows[0]["headline"].lower()
+            or "dead heat" in rows[0]["headline"].lower(),
+            rows[0]["headline"])
 
 
 if __name__ == "__main__":

@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-11-21",
+  "version": "2026-11-21.3",
+  "title": "Ticker headline restored (seed fix)",
+  "notes": [
+   "The headline change in 2026-11-21.2 accidentally blanked the ticker headline — this restores it, with the new voices and the tie fix intact",
+   "Thursday's window now reads as the tie it is ('dead heat at the top'), and new windows keep rotating through different voices instead of reading the same every week"
+  ]
+ },
+ {
+  "date": "2026-11-21",
   "version": "2026-11-21.2",
   "title": "Ticker headlines get variety — and stop claiming a lead on a tie",
   "notes": [
