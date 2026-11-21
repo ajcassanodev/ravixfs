@@ -16,8 +16,11 @@ The weekly comparison is the same as the Leg 2 bonus: the member's
 weekly BASE points (base-5 only, bonus-pick points excluded, sub
 stints included — the same BASE the popup already shows) vs CPU
 Smart's weekly BASE points. Higher = W, lower = L, equal = T.
-The record covers closed weeks only (through_week = MAX(week) from
-weekly_stats, the same week the standings page uses).
+The record covers closed weeks only: a week counts once the pick week
+has rolled past it (see closed_record_week). MAX(week) from
+weekly_stats is NOT a closed-week marker — the Thursday game of the
+open week lands in the finals feed while the week is still open, so
+judging through it would score the open week on partial totals.
 """
 
 try:  # package import (app runtime) vs top-level (unit tests)
@@ -25,7 +28,41 @@ try:  # package import (app runtime) vs top-level (unit tests)
 except ImportError:  # pragma: no cover - test path
     import bonus as _bonus
 
+from datetime import datetime, timedelta, timezone
+
 SMART_NAME = "CPU Smart"
+
+
+def closed_record_week(con, season, through_week):
+    """Last week whose result counts in the vs-CPU record.
+
+    A week only counts once it is closed — i.e. once the current pick
+    week has rolled past it. The pick-week rule is inlined here, same
+    as bonus._current_pick_week, so this module stays importable
+    without db: earliest week whose last kickoff is still in the
+    future (+4h grace), else the last week with games, else 1.
+    through_week (latest week with final stats) can run ahead of the
+    closed week when the open week's Thursday game has already landed
+    in the finals feed, so the record week is the min of the two.
+    """
+    now = datetime.now(timezone.utc)
+    rows = con.execute(
+        "SELECT week, MAX(kickoff_utc) AS last FROM games "
+        "WHERE season = ? GROUP BY week ORDER BY week", (season,)).fetchall()
+    pick_week = None
+    for r in rows:
+        try:
+            last = datetime.fromisoformat(r["last"])
+        except (TypeError, ValueError):
+            continue
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        if last + timedelta(hours=4) > now:
+            pick_week = r["week"]
+            break
+    if pick_week is None:
+        pick_week = rows[-1]["week"] if rows else 1
+    return min(through_week, pick_week - 1)
 
 
 def weekly_results(member_base, smart_base, opt_in_week, through_week):

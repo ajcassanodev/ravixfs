@@ -1211,7 +1211,12 @@ def _dashboard_context(con, request):
         "why_changed": _why_changed(con, mid, season, pick_week),
         "receipts": receipts,
         "bonus": _bonus.bonus_status(con, mid, season, pick_week),
-        "vs_cpu": _vs_cpu.member_vs_cpu(con, mid, season, through_week),
+        # Vs-CPU record covers closed weeks only (see closed_record_week):
+        # the open week must never be judged on partial scores, even
+        # though the dashboard's live through_week already includes it.
+        "vs_cpu": _vs_cpu.member_vs_cpu(
+            con, mid, season,
+            _vs_cpu.closed_record_week(con, season, through_week)),
         "next_lock": next_lock[1] if next_lock else None,
         "ticker": _ticker_data(
             con, season,
@@ -1379,15 +1384,19 @@ def _standings_context(con, request):
             bonus_counts[mid] = _bonus.season_bonus_earned(con, mid, season)
         except Exception:
             bonus_counts[mid] = 0
-    # Vs-CPU records (Week 10): Smart's base computed once, shared.
+    # Vs-CPU records (Week 10): closed weeks only — the record must not
+    # judge the open week on partial scores. Smart's base computed once,
+    # shared, through the same closed week. Standings totals/averages
+    # still use the live through_week above.
     vs_cpu = {}
     try:
+        record_week = _vs_cpu.closed_record_week(con, season, through_week)
         sid = _vs_cpu.smart_id(con)
-        sbase = (_vs_cpu.base_by_week(con, sid, season, through_week)
+        sbase = (_vs_cpu.base_by_week(con, sid, season, record_week)
                  if sid is not None else {})
         for mid, _, _ in table_now + test_now:
             vs_cpu[mid] = _vs_cpu.member_vs_cpu(
-                con, mid, season, through_week, sid=sid, smart_base=sbase)
+                con, mid, season, record_week, sid=sid, smart_base=sbase)
     except Exception:
         vs_cpu = {}
     return {
@@ -1443,15 +1452,19 @@ def member_card(member_id: int):
         "SELECT MAX(week) AS w FROM weekly_stats WHERE season = ?", (season,)
     ).fetchone()
     through_week = wrow["w"] or 0
-    stats = _bonus.member_bonus_stats(con, m["id"], season, through_week)
+    # Vs-CPU record covers closed weeks only: the record week is the
+    # last week before the current pick week, so the open week is never
+    # judged on partial scores and the append branch below fires.
+    record_week = _vs_cpu.closed_record_week(con, season, through_week)
+    stats = _bonus.member_bonus_stats(con, m["id"], season, record_week)
     # Vs-CPU record (Week 10): per-week W/L/T onto the weekly
     # breakdown, plus the open week as "—" for opted-in members.
-    vsc = _vs_cpu.member_vs_cpu(con, m["id"], season, through_week)
+    vsc = _vs_cpu.member_vs_cpu(con, m["id"], season, record_week)
     for wk in stats["weeks"]:
         wk["vs_cpu"] = vsc["results"].get(wk["week"], "—")
     if vsc["opted_in"]:
         pick_week = _db.current_pick_week(con, season)
-        if pick_week > through_week:
+        if pick_week > record_week:
             total, _lines = scoring.member_week_points(
                 con, m["id"], season, pick_week)
             outs = scoring.sub_outcomes(con, m["id"], season, pick_week)

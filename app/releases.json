@@ -1,5 +1,15 @@
 [
  {
+  "date": "2026-11-21",
+  "version": "2026-11-21.1",
+  "title": "Vs-CPU record counts closed weeks only",
+  "notes": [
+   "Your record vs CPU Smart now counts closed weeks only — an open week no longer shows up as a loss while your picks are still to play",
+   "The cause: once Thursday's game landed in the finals feed, the open week looked closed to the tracker, so it judged partial scores (0.0 'so far' vs Smart's 6.4 banked Thursday)",
+   "Week 11 now shows '—' in your record until the week closes at the Tuesday rollover; your Week 10 win stands, so the record reads 1-0-0"
+  ]
+ },
+ {
   "date": "2026-11-16",
   "version": "2026-11-16.1",
   "title": "Leg 1 gets easier: a new weekly challenge pool",
