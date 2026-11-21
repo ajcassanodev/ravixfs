@@ -464,6 +464,7 @@ a.upcoming{opacity:.75;font-style:italic}
 .bonus-track{display:flex;gap:10px;margin-top:8px;flex-wrap:wrap}
 .bonus-leg{flex:1;min-width:220px;display:flex;align-items:center;gap:8px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:.88rem}
 .bonus-leg.banked{border-color:var(--gold);background:rgba(245,196,81,.1)}
+.bonus-leg.locked{opacity:.62}
 .bonus-milestone{color:var(--muted)}
 .bonus-leg.banked .bonus-milestone{color:var(--gold)}
 .bonus-legname{font-weight:600}

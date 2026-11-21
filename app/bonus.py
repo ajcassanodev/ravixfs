@@ -437,6 +437,9 @@ def judge_week(con, season: int, week: int):
         gamble = gamble_for(con, mid, season, week)
         choice = (gamble or {}).get("choice") or "cash"  # default cash out
         earn, legs = 0, []
+        # Leg 2 is gated on Leg 1 (decided 2026-11-21, effective Week 11
+        # judging): beating CPU Smart pays nothing unless Leg 1 was banked
+        # in the same week. The gamble only ever runs off a banked Leg 1.
         if leg1 and choice == "ride":
             if leg2:
                 earn, legs = 2, ["leg1", "leg2"]
@@ -445,8 +448,6 @@ def judge_week(con, season: int, week: int):
                 rode_lost += 1
         elif leg1:
             earn, legs = 1, ["leg1"]
-        elif leg2:
-            earn, legs = 1, ["leg2"]
         if earn:
             for leg in legs:
                 _grant(con, mid, season, week, leg)
@@ -699,7 +700,9 @@ def projected_next_grants(con, member_id: int, season: int, week: int,
         return 2 if leg2 else 0
     if leg1:
         return 1
-    return 1 if leg2 else 0
+    # No Leg 1 banked: Leg 2 is locked, so beating Smart pays nothing
+    # (gate decided 2026-11-21, effective Week 11 judging).
+    return 0
 
 
 def bonus_status(con, member_id: int, season: int, week: int) -> dict | None:
@@ -722,6 +725,7 @@ def bonus_status(con, member_id: int, season: int, week: int) -> dict | None:
         "leg1": {"pct": leg1_pct(con, member_id, season, week, challenge),
                  "banked": leg1, "hit_player": hit_name},
         "leg2": {"pct": leg2p,
+                 "locked": not leg1,
                  "mine": member_base_points(con, member_id, season, week),
                  "smart": (member_base_points(con, smart, season, week)
                            if smart is not None else 0.0)},

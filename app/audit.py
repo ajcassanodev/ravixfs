@@ -216,6 +216,11 @@ def format_event(ev, names=None):
         if detail.get("gamble") == "ride" and not detail.get("leg2") and detail.get("leg1"):
             return {"text": "Bonus: rode Leg 1 and lost — 0 bonus picks",
                     "points": "0.0", "tag": "BONUS"}
+        if not detail.get("leg1") and not n:
+            # Beat CPU Smart without banking Leg 1: Leg 2 is locked
+            # (gate decided 2026-11-21), so nothing was earned.
+            return {"text": "Bonus: beat CPU Smart but Leg 1 not banked — 0 bonus picks",
+                    "points": "0.0", "tag": "BONUS"}
         usable = detail.get("usable_week")
         where = f" for Week {usable}" if usable else ""
         return {"text": f"Bonus earned: {' + '.join(legs) or '—'} "

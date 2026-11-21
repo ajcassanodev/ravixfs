@@ -1,6 +1,16 @@
 [
  {
   "date": "2026-11-21",
+  "version": "2026-11-21.4",
+  "title": "Leg 2 now needs Leg 1 first",
+  "notes": [
+   "Bonus picks are now a real two-leg chase: beating CPU Smart only pays if you also cleared the week's Leg 1 challenge — without Leg 1 banked, Leg 2 is locked and pays nothing",
+   "The gamble works as before once Leg 1 is banked: cash out for 1 guaranteed, or ride it — beat CPU Smart for 2, lose and take 0",
+   "Takes effect from Week 11's judging at the Tuesday rollover; Week 10's grants were already issued and spent, so nothing changes retroactively"
+  ]
+ },
+ {
+  "date": "2026-11-21",
   "version": "2026-11-21.3",
   "title": "Ticker headline restored (seed fix)",
   "notes": [

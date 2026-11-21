@@ -1,7 +1,8 @@
 """Unit tests for the Week 10 bonus picks package (app/bonus.py).
 
 Covers: challenge draw determinism/idempotency, Leg 1 single-pick
-judging incl. stint-awareness, Leg 2 strict-beats + tie, the gamble
+judging incl. stint-awareness, Leg 2 strict-beats + tie, gated on
+Leg 1 (2026-11-21), the gamble
 (default / lock / cash-out-means-out / ride win+lose), cap 6/7,
 expiry, grant consume/free, live % bounds, member popup stats,
 audit formatting, and the poller rollover entry. Run with:
@@ -263,7 +264,10 @@ class TestJudging(unittest.TestCase):
         self.assertEqual(res["grants"], 0)
         self.assertEqual(bonus.season_bonus_earned(con, 1, SEASON), 0)
 
-    def test_leg2_strict_beats_earns_leg2_only(self):
+    def test_leg2_locked_without_leg1(self):
+        # Gate decided 2026-11-21: beating Smart pays nothing unless
+        # Leg 1 was banked in the same week. Adam beats Smart 5.1-5.0
+        # with no pick over any challenge threshold -- earns 0.
         con = self._tie_fixture()
         # Rebuild Adam at 5.1 (31 tackles + 1 sack) with no pick over
         # any challenge threshold; Smart stays 5.0.
@@ -276,10 +280,10 @@ class TestJudging(unittest.TestCase):
         banked, _, _ = bonus.leg1_banked(con, 1, SEASON, WEEK)
         self.assertFalse(banked)
         res = bonus.judge_week(con, SEASON, WEEK)
-        self.assertEqual(res["grants"], 1)
+        self.assertEqual(res["grants"], 0)
         grants = con.execute(
             "SELECT leg FROM bonus_grants WHERE member_id = 1").fetchall()
-        self.assertEqual([g["leg"] for g in grants], ["leg2"])
+        self.assertEqual([g["leg"] for g in grants], [])
 
     def test_judge_idempotent(self):
         con = self._tie_fixture()
@@ -371,7 +375,9 @@ class TestGamble(unittest.TestCase):
         res = bonus.judge_week(con, SEASON, WEEK)  # no gamble row at all
         self.assertEqual(res["grants"], 1)
 
-    def test_no_leg1_beating_smart_still_pays_one(self):
+    def test_no_leg1_beating_smart_pays_nothing(self):
+        # Gate decided 2026-11-21 (supersedes the Nov 6 standalone Leg 2
+        # earn): no Leg 1 banked -> beating Smart pays 0.
         con = _con()
         _seed_base(con)
         _challenge(con)
@@ -380,10 +386,10 @@ class TestGamble(unittest.TestCase):
         # Adam 5.1 (11 tackles + 1 safety), Smart 5.0, no Leg 1 anywhere.
         self.assertEqual(bonus.member_base_points(con, 1, SEASON, WEEK), 5.1)
         res = bonus.judge_week(con, SEASON, WEEK)
-        self.assertEqual(res["grants"], 1)
+        self.assertEqual(res["grants"], 0)
         legs = [g["leg"] for g in con.execute(
             "SELECT leg FROM bonus_grants WHERE member_id = 1").fetchall()]
-        self.assertEqual(legs, ["leg2"])
+        self.assertEqual(legs, [])
 
     def test_gamble_lock(self):
         con = _con()
@@ -402,6 +408,49 @@ class TestGamble(unittest.TestCase):
                                       now=datetime(2031, 1, 1, tzinfo=timezone.utc))
         self.assertFalse(ok)
         self.assertIn("locked", reason)
+
+
+class TestProjectedNextGrants(unittest.TestCase):
+    """The live dashboard preview must follow the same gate as judging:
+    Leg 2 locked until Leg 1 is banked (decided 2026-11-21)."""
+
+    def _no_leg1_beating_smart(self):
+        con = _con()
+        _seed_base(con)
+        _challenge(con)
+        _miss_leg1_five_tie(con, 1, ["A1", "A2", "A3", "A4", "A5"], total_tackles=11)
+        _miss_leg1_five_tie(con, 3, ["S1", "S2", "S3", "S4", "S5"])
+        con.commit()
+        return con
+
+    def test_no_leg1_beating_smart_projects_zero(self):
+        con = self._no_leg1_beating_smart()
+        self.assertEqual(bonus.member_base_points(con, 1, SEASON, WEEK), 5.1)
+        self.assertEqual(bonus.projected_next_grants(con, 1, SEASON, WEEK), 0)
+
+    def test_leg1_cash_default_projects_one(self):
+        con = _gamble_fixture(win=True)
+        self.assertEqual(bonus.projected_next_grants(con, 1, SEASON, WEEK), 1)
+
+    def test_leg1_ride_win_projects_two(self):
+        con = _gamble_fixture(win=True)
+        bonus.set_gamble(con, 1, SEASON, WEEK, "ride")
+        self.assertEqual(bonus.projected_next_grants(con, 1, SEASON, WEEK), 2)
+
+    def test_leg1_ride_lose_projects_zero(self):
+        con = _gamble_fixture(win=False, smart_total=7.0)
+        bonus.set_gamble(con, 1, SEASON, WEEK, "ride")
+        self.assertEqual(bonus.projected_next_grants(con, 1, SEASON, WEEK), 0)
+
+    def test_bonus_status_leg2_locked_flag(self):
+        con = self._no_leg1_beating_smart()
+        st = bonus.bonus_status(con, 1, SEASON, WEEK)
+        self.assertTrue(st["leg2"]["locked"])
+        self.assertEqual(st["projected_next"], 0)
+        con2 = _gamble_fixture(win=True)
+        st2 = bonus.bonus_status(con2, 1, SEASON, WEEK)
+        self.assertFalse(st2["leg2"]["locked"])
+        self.assertEqual(st2["projected_next"], 1)
 
 
 class TestCapExpiryGrants(unittest.TestCase):
@@ -539,6 +588,21 @@ class TestMemberStatsAndAudit(unittest.TestCase):
         self.assertEqual(audit.format_event(ev2)["text"], "Bonus pick used")
         ev3 = dict(ev, kind="bonus_used", detail={"freed": True})
         self.assertIn("freed", audit.format_event(ev3)["text"])
+
+    def test_audit_format_bonus_leg2_locked(self):
+        # Beat Smart without Leg 1: the audit line must say why 0 was
+        # earned, not read as "Bonus earned: Leg 2".
+        ev = {"kind": "bonus_earned", "cause": "week_close", "player_id": None,
+              "member_id": 1, "stat_key": None, "old_value": None,
+              "new_value": None, "points_delta": 0.0, "source_feed": "system",
+              "actor": "poller",
+              "detail": {"leg1": False, "leg2": True, "gamble": "cash",
+                         "grants": 0, "usable_week": 11},
+              "created_at": "2026-11-10T12:00:00+00:00"}
+        f = audit.format_event(ev)
+        self.assertEqual(f["tag"], "BONUS")
+        self.assertIn("Leg 1 not banked", f["text"])
+        self.assertIn("0 bonus picks", f["text"])
 
     def test_judging_writes_bonus_earned_audit_rows(self):
         con = _gamble_fixture(win=True)

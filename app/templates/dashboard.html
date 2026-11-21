@@ -56,10 +56,10 @@
           <span class="bonus-legname">Leg 1 — {{ bonus.challenge.label }}</span>
           <span class="bonus-state">{% if bonus.leg1.banked %}BANKED{% if bonus.leg1.hit_player %} · {{ bonus.leg1.hit_player }}{% endif %} ✓{% else %}{{ bonus.leg1.pct }}% est.{% endif %}</span>
         </div>
-        <div class="bonus-leg" id="bonus-leg2">
+        <div class="bonus-leg{% if bonus.leg2.locked %} locked{% endif %}" id="bonus-leg2">
           <span class="bonus-milestone">◆</span>
           <span class="bonus-legname">Leg 2 — Beat CPU Smart</span>
-          <span class="bonus-state">{{ "%.1f"|format(bonus.leg2.mine) }} vs {{ "%.1f"|format(bonus.leg2.smart) }} · {{ bonus.leg2.pct }}% est.</span>
+          <span class="bonus-state">{{ "%.1f"|format(bonus.leg2.mine) }} vs {{ "%.1f"|format(bonus.leg2.smart) }} · {{ bonus.leg2.pct }}% est.{% if bonus.leg2.locked %} · LOCKED until Leg 1{% endif %}</span>
         </div>
       </div>
       {% if bonus.gamble.can_choose %}
@@ -349,10 +349,10 @@
       '<div class="bonus-track"><div class="bonus-leg' + (b.leg1.banked ? ' banked' : '') + '" id="bonus-leg1">' +
       '<span class="bonus-milestone">◆</span><span class="bonus-legname">Leg 1 — ' + esc(b.challenge.label) + '</span>' +
       '<span class="bonus-state">' + leg1State + '</span></div>' +
-      '<div class="bonus-leg" id="bonus-leg2"><span class="bonus-milestone">◆</span>' +
+      '<div class="bonus-leg' + (b.leg2.locked ? ' locked' : '') + '" id="bonus-leg2"><span class="bonus-milestone">◆</span>' +
       '<span class="bonus-legname">Leg 2 — Beat CPU Smart</span>' +
       '<span class="bonus-state">' + b.leg2.mine.toFixed(1) + ' vs ' + b.leg2.smart.toFixed(1) +
-      ' · ' + b.leg2.pct + '% est.</span></div></div>';
+      ' · ' + b.leg2.pct + '% est.' + (b.leg2.locked ? ' · LOCKED until Leg 1' : '') + '</span></div></div>';
     if (b.gamble.can_choose) {
       var gtext = b.gamble.choice === 'ride'
         ? "You're riding — beat CPU Smart for <b>2 bonus picks</b>, or take <b>0</b>."
