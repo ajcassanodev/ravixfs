@@ -12,10 +12,14 @@ member feature / production add-on:
     skipping bye-week and non-active players -- the computer analyzes the
     matchups and plays the best available defenders.
 
-Generation rides the poller: on Thursdays from 9:00 AM ET until the week's
-first kickoff, any poller run fills the CPU members' picks if they don't
-have 5 yet (idempotent). Staging only: guarded on the RAVIXFS_DB path so
-this can never create members or picks in the production database.
+Generation rides the poller: from Tuesday 9:00 AM ET — when the pick
+week opens — until the week's first kickoff, any poller run fills the
+CPU members' picks if they don't have 5 yet (idempotent). Anchored to
+the pick-week opening, not to Thursday: Week 12, 2026 opened with a
+Wednesday 8:00 PM ET game (Thanksgiving week), so the old
+Thursday-9 AM start stranded both CPU members with no picks for the
+week. Staging only: guarded on the RAVIXFS_DB path so this can never
+create members or picks in the production database.
 """
 
 import os
@@ -41,7 +45,7 @@ except ImportError:  # pragma: no cover - test path
 ET = ZoneInfo("America/New_York")
 CPU_MEMBERS = (("CPU Random", "random"), ("CPU Smart", "smart"))
 PICKS_PER_WEEK = 5
-WINDOW_START = dtime(9, 0)  # Thursday 9:00 AM ET
+WINDOW_START = dtime(9, 0)  # Tuesday 9:00 AM ET — the pick week opens
 
 
 def _staging_db() -> bool:
@@ -75,12 +79,30 @@ def _first_kickoff(con, season: int, week: int):
     return ko if ko.tzinfo else ko.replace(tzinfo=timezone.utc)
 
 
+def _week_open_et(first_kickoff_utc) -> datetime:
+    """Tuesday 9:00 AM ET of the pick week: the Tuesday on or before
+    the week's first kickoff. The pick window opens Tuesday whatever
+    day the first game lands — Thursday in a normal week, Wednesday
+    in Week 12, 2026, Sunday in a week with no Thursday game."""
+    ko_et = first_kickoff_utc.astimezone(ET)
+    # weekday(): Monday=0 ... Tuesday=1. Step back to the Tuesday of
+    # that week (or the previous Tuesday when the first game is a Monday).
+    tuesday = ko_et.date() - timedelta(days=(ko_et.weekday() - 1) % 7)
+    return datetime.combine(tuesday, WINDOW_START, tzinfo=ET)
+
+
 def generation_due(con, season: int, week: int, now_et: datetime) -> bool:
-    """Thursday 9:00 AM ET until the week's first kickoff."""
-    if now_et.weekday() != 3 or now_et.time() < WINDOW_START:
-        return False
+    """Tuesday 9:00 AM ET of the pick week until the week's first kickoff.
+
+    Before the window opens, or once the first game has kicked off,
+    the fill does not run. With no scheduled games for the week there
+    is no window at all."""
     ko = _first_kickoff(con, season, week)
-    if ko is not None and now_et.astimezone(timezone.utc) >= ko:
+    if ko is None:
+        return False
+    if now_et < _week_open_et(ko):
+        return False
+    if now_et.astimezone(timezone.utc) >= ko:
         return False
     return True
 
@@ -140,7 +162,7 @@ def run_cpu_picks(con, season: int, now_et: datetime = None) -> str:
                 "VALUES (?, ?, ?, ?, ?)",
                 (mid, pid, season, week, stamp))
             if cur.rowcount == 1:
-                # Audit: CPU Thursday fill (the method-test record).
+                # Audit: CPU fill (the method-test record).
                 _audit.log(con, season, week, "pick_submitted", "cpu_fill",
                            member_id=mid, player_id=pid,
                            source_feed="system",
@@ -161,7 +183,7 @@ def run_cpu_picks(con, season: int, now_et: datetime = None) -> str:
 # window. Fills use the commissioner's method setting (default Random).
 # Picks are tagged AUTO (weekly_picks.source) and stay editable until
 # their own kickoff; subs work the same as for manual picks. CPU test
-# members are skipped here — their fixed methods and Thursday fill above
+# members are skipped here — their fixed methods and fill above
 # are untouched.
 
 METHODS = ("random", "smart")
@@ -278,7 +300,7 @@ def run_member_auto_picks(con, season: int, now_et: datetime = None) -> str:
     Each member runs under their own admin-set method (Off / Random /
     Smart); members the admin never set follow the global method.
     Deactivated members and CPU test members are skipped here — CPU
-    test members keep their fixed methods and Thursday fill above.
+    test members keep their fixed methods and fill above.
     """
     now_et = now_et or datetime.now(ET)
     now_utc = now_et.astimezone(timezone.utc)
@@ -359,7 +381,7 @@ def run_member_auto_picks(con, season: int, now_et: datetime = None) -> str:
 #     up to one poller cycle; that is fine at halftime granularity.
 #   - Recency guard (Week 10): a player whose last recorded game is
 #     more than 2 weeks back never enters the pool — not at the
-#     Thursday fill, not as a re-pick candidate. Roster status never
+#     fill, not as a re-pick candidate. Roster status never
 #     flagged the Week 9 Hufanga scratch; recency does.
 #
 # Member rules are mirrored exactly: 2 subs per week, same kickoff

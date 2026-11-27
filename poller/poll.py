@@ -364,7 +364,7 @@ def main(check: bool = False):
             print(f"bonus skipped: {exc}")
 
     # ---- CPU auto-pick test members (staging only) ----
-    # CPU Random vs CPU Smart: fills their weekly picks Thursdays from
+    # CPU Random vs CPU Smart: fills their weekly picks from Tuesday
     # 9 AM ET until first kickoff. The module gates on the staging DB
     # path, so this is inert in production. Never breaks the poll.
     if not check:

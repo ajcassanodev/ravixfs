@@ -1,5 +1,14 @@
 [
  {
+  "date": "2026-11-27",
+  "version": "2026-11-27.1",
+  "title": "CPU picks fill from Tuesday, not Thursday",
+  "notes": [
+   "CPU Smart and CPU Random now get their picks from Tuesday 9 AM ET, when the pick week opens, instead of Thursday 9 AM — so a special week with an early first game (like Week 12's Wednesday-night opener) no longer strands them with no picks",
+   "The fill still stops at the week's first kickoff and only fills slots that are empty, so nothing changes for normal weeks"
+  ]
+ },
+ {
   "date": "2026-11-21",
   "version": "2026-11-21.5",
   "title": "Completed challenges join the headlines",
