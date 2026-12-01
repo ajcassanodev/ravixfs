@@ -3377,6 +3377,42 @@ def _ko_started(ko_iso):
     return ko <= datetime.now(timezone.utc)
 
 
+def _pick_counts(con, season: int, week: int) -> dict:
+    """Live pick counts for the projections page: per player, how many
+    members have selected them this week.
+
+    Weekly picks plus sub-ins (a subbed-in player was selected too);
+    each member counts once per player. CPU Smart/Random excluded —
+    members only. Returns {player_id: count}.
+    """
+    try:
+        rows = con.execute(
+            "SELECT player_id, COUNT(DISTINCT member_id) AS n FROM ("
+            " SELECT wp.player_id, wp.member_id FROM weekly_picks wp"
+            " JOIN members m ON m.id = wp.member_id"
+            " WHERE wp.season = ? AND wp.week = ? AND m.name NOT IN (?, ?)"
+            " UNION ALL"
+            " SELECT s.in_player_id, s.member_id FROM weekly_subs s"
+            " JOIN members m ON m.id = s.member_id"
+            " WHERE s.season = ? AND s.week = ? AND m.name NOT IN (?, ?)"
+            ") GROUP BY player_id",
+            (season, week, *_bonus.CPU_NAMES,
+             season, week, *_bonus.CPU_NAMES)).fetchall()
+    except Exception:
+        # weekly_subs predates this deploy: fall back to picks alone.
+        try:
+            rows = con.execute(
+                "SELECT wp.player_id, COUNT(DISTINCT wp.member_id) AS n"
+                " FROM weekly_picks wp JOIN members m ON m.id = wp.member_id"
+                " WHERE wp.season = ? AND wp.week = ?"
+                " AND m.name NOT IN (?, ?)"
+                " GROUP BY wp.player_id",
+                (season, week, *_bonus.CPU_NAMES)).fetchall()
+        except Exception:
+            return {}
+    return {r["player_id"]: r["n"] for r in rows}
+
+
 def _projections_context(con, request, token="", sort="proj", dir="",
                          pos="", q=""):
     season = _db.current_season(con)
@@ -3416,9 +3452,11 @@ def _projections_context(con, request, token="", sort="proj", dir="",
         "SELECT away_team, kickoff_utc FROM games WHERE season=? AND week=?",
         (season, week))})
     # per-row pick state for the template
+    counts = _pick_counts(con, season, week)
     for r in rows:
         pid = r["player_id"]
         r["chip"] = scoring.status_chip(r["status"])
+        r["pick_count"] = counts.get(pid, 0)
         if pid in picked_ids:
             r["state"] = "picked"
         else:
@@ -3463,6 +3501,24 @@ def projections_page(request: Request, token: str = "", sort: str = "proj",
         "request": request, **ctx,
         "notice": request.query_params.get("notice", ""),
     })
+
+
+@app.get("/projections/pick-counts.json")
+def projections_pick_counts_json(request: Request):
+    """Live pick counts for the projections page poller.
+
+    Same auth as the page (pick-link session cookie). 401 when signed
+    out so the poller stands down quietly. Returns the current pick
+    week's per-player member counts.
+    """
+    if not _request_pick_token(request):
+        return JSONResponse({"detail": "Not signed in"}, status_code=401)
+    con = _db.connect()
+    season = _db.current_season(con)
+    week = _db.current_pick_week(con, season)
+    counts = _pick_counts(con, season, week)
+    con.close()
+    return JSONResponse({"week": week, "counts": counts})
 
 
 SORT_LABELS = [

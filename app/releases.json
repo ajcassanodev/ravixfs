@@ -1,5 +1,14 @@
 [
  {
+  "date": "2026-12-01",
+  "version": "2026-12-01.1",
+  "title": "Live pick counts on the projections page",
+  "notes": [
+   "Every player now shows a gold pill after their name — ×N picked — with how many members have selected them this week, updating live as members pick",
+   "CPU Smart and CPU Random don't count toward the totals, and a player nobody has picked shows no pill at all"
+  ]
+ },
+ {
   "date": "2026-11-27",
   "version": "2026-11-27.1",
   "title": "CPU picks fill from Tuesday, not Thursday",
