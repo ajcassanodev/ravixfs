@@ -1712,17 +1712,8 @@ def _dashboard_context(con, request):
     for st in stints:
         pid, pname, pteam = st["player_id"], st["name"], st["team"]
         pts = st["points"]
-        game = _gamestate.player_game(pteam, states)
-        if game is None:
-            status, label = "bye", "Bye"
-        elif game["state"] == "in":
-            status, label = "live", _gamestate.live_label(game)
-        elif game["state"] == "post":
-            status, label = "final", game["detail"] or "Final"
-        else:
-            ko = _db.player_kickoff(con, pid, season, pick_week)
-            label = _et_kickoff_label(ko) if ko else (game["detail"] or "Scheduled")
-            status = "upcoming"
+        status, label = _pick_game_label(
+            pteam, states, _db.player_kickoff(con, pid, season, pick_week))
         prow = con.execute(
             "SELECT status FROM players WHERE player_id = ?", (pid,)).fetchone()
         picks.append({
@@ -2152,6 +2143,30 @@ def _et_kickoff_label(ko_iso: str) -> str:
         return ""
 
 
+def _pick_game_label(team, states, kickoff_utc):
+    """(status, label) for one picked player's game.
+
+    The live feed is authoritative while games are in progress, but a
+    team missing from the feed is NOT necessarily on a bye — the feed
+    can come back empty before the week's games appear. So a missing
+    feed entry falls back to the DB kickoff: a team with a kickoff
+    shows its kickoff time, and only a team with no kickoff at all
+    shows Bye.
+    """
+    game = _gamestate.player_game(team, states)
+    if game is None:
+        if kickoff_utc:
+            return "upcoming", _et_kickoff_label(kickoff_utc)
+        return "bye", "Bye"
+    if game["state"] == "in":
+        return "live", _gamestate.live_label(game)
+    if game["state"] == "post":
+        return "final", game["detail"] or "Final"
+    return ("upcoming",
+            _et_kickoff_label(kickoff_utc) if kickoff_utc
+            else (game["detail"] or "Scheduled"))
+
+
 def _et_stamp(iso_utc: str) -> str:
     """'2026-10-13T18:37:49.646235+00:00' -> 'Tue 10/13 2:37 PM' (America/New_York)."""
     if not iso_utc:
@@ -2181,18 +2196,10 @@ def live_view(request: Request):
         total, lines = scoring.member_week_points(con, m["id"], season, week)
         picks = []
         for pid, pname, pteam, src, pts, _stats in lines:
-            game = _gamestate.player_game(pteam, states)
-            if game is None:
-                status, label = ("bye", "Bye")
-            elif game["state"] == "in":
-                status, label = ("live", _gamestate.live_label(game))
+            status, label = _pick_game_label(
+                pteam, states, _db.player_kickoff(con, pid, season, week))
+            if status == "live":
                 live_count += 1
-            elif game["state"] == "post":
-                status, label = ("final", game["detail"] or "Final")
-            else:
-                ko = _db.player_kickoff(con, pid, season, week)
-                label = _et_kickoff_label(ko) if ko else (game["detail"] or "Scheduled")
-                status = "upcoming"
             prow = con.execute(
                 "SELECT status FROM players WHERE player_id = ?",
                 (pid,)).fetchone()

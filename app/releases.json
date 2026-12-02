@@ -1,5 +1,14 @@
 [
  {
+  "date": "2026-12-02",
+  "version": "2026-12-02.1",
+  "title": "Dashboard picks show kickoff times, not a false Bye",
+  "notes": [
+   "A pick whose team was missing from the live-score feed showed 'Bye' even when the team plays that week — now it falls back to the kickoff time from the schedule, and only a team with no game at all shows Bye",
+   "Same fix on the live page"
+  ]
+ },
+ {
   "date": "2026-12-01",
   "version": "2026-12-01.2",
   "title": "Bonus cap counts earned picks, not just unspent ones",
