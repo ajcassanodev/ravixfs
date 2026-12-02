@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-12-01",
+  "version": "2026-12-01.2",
+  "title": "Bonus cap counts earned picks, not just unspent ones",
+  "notes": [
+   "Spending one bonus pick no longer shrinks the week's cap — if you earned 2 bonus picks, the cap stays 7 until the week ends, so the second one stays usable",
+   "A bonus pick still needs a real unspent grant; nothing here creates a free slot"
+  ]
+ },
+ {
+  "date": "2026-12-01",
   "version": "2026-12-01.1",
   "title": "Live pick counts on the projections page",
   "notes": [

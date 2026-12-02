@@ -521,12 +521,28 @@ class TestCapExpiryGrants(unittest.TestCase):
         self.assertEqual(row["status"], "expired")
         self.assertEqual(bonus.cap_for(con, 1, SEASON, WEEK + 1), 5)
 
+    def test_cap_stays_7_after_spending_one_of_two(self):
+        # Week 13 regression: spending one grant must not shrink the cap
+        # and strand the second (2 earned, 1 spent, cap was falling 7 -> 6).
+        con = _gamble_fixture(win=True)
+        bonus.set_gamble(con, 1, SEASON, WEEK, "ride")
+        bonus.judge_week(con, SEASON, WEEK)  # 2 grants
+        self.assertEqual(bonus.cap_for(con, 1, SEASON, WEEK + 1), 7)
+        self.assertIsNotNone(bonus.consume_grant(con, 1, SEASON, WEEK + 1))
+        self.assertEqual(bonus.cap_for(con, 1, SEASON, WEEK + 1), 7)
+        self.assertEqual(len(bonus.available_grants(con, 1, SEASON, WEEK + 1)), 1)
+        self.assertIsNotNone(bonus.consume_grant(con, 1, SEASON, WEEK + 1))
+        self.assertEqual(bonus.cap_for(con, 1, SEASON, WEEK + 1), 7)
+        # No third grant to spend, even though the cap still reads 7.
+        self.assertIsNone(bonus.consume_grant(con, 1, SEASON, WEEK + 1))
+
     def test_consume_and_free_grant(self):
         con = _gamble_fixture(win=True)
         bonus.judge_week(con, SEASON, WEEK)
         g = bonus.consume_grant(con, 1, SEASON, WEEK + 1)
         self.assertIsNotNone(g)
-        self.assertEqual(bonus.cap_for(con, 1, SEASON, WEEK + 1), 5)
+        # The spent grant still holds its slot: cap stays 6, not 5.
+        self.assertEqual(bonus.cap_for(con, 1, SEASON, WEEK + 1), 6)
         rows = con.execute(
             "SELECT COUNT(*) AS n FROM audit_events WHERE kind = 'bonus_used' "
             "AND member_id = 1").fetchone()["n"]

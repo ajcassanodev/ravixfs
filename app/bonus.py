@@ -368,9 +368,27 @@ def available_grants(con, member_id: int, season: int, week: int) -> list:
     return [dict(r) for r in rows]
 
 
+def grants_for_week(con, member_id: int, season: int, week: int) -> int:
+    """Grants earned for this week, spent or not.
+
+    A spent grant still occupies the slot it bought, so the cap counts
+    earned grants — not grants still unspent. Counting only 'available'
+    shrank the cap every time a bonus pick was made (Week 13: 2 earned,
+    1 spent, cap fell 7 -> 6 and stranded the second grant).
+    Expired grants never count: they were usable in an earlier week.
+    """
+    ensure_tables(con)
+    row = con.execute(
+        "SELECT COUNT(*) AS n FROM bonus_grants WHERE member_id = ? "
+        "AND season = ? AND usable_week = ? "
+        "AND status IN ('available', 'used')",
+        (member_id, season, week)).fetchone()
+    return row["n"] if row else 0
+
+
 def cap_for(con, member_id: int, season: int, week: int) -> int:
-    """Pick-page cap: 5 base + 1 per available bonus grant (max 7)."""
-    return BASE_PICKS + min(MAX_BONUS, len(available_grants(con, member_id, season, week)))
+    """Pick-page cap: 5 base + 1 per bonus grant earned for this week (max 7)."""
+    return BASE_PICKS + min(MAX_BONUS, grants_for_week(con, member_id, season, week))
 
 
 def season_bonus_earned(con, member_id: int, season: int) -> int:

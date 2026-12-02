@@ -3442,7 +3442,7 @@ def _projections_context(con, request, token="", sort="proj", dir="",
             "WHERE wp.member_id = ? AND wp.season = ? AND wp.week = ?",
             (member["id"], season, week)).fetchall()
         picked_ids = {p["player_id"] for p in picks}
-    # Pick-page cap: 5 base slots + 1 per available bonus grant (max 7).
+    # Pick-page cap: 5 base slots + 1 per bonus grant earned for this week (max 7).
     cap = (_bonus.cap_for(con, member["id"], season, week)
            if member else scoring.WEEKLY_PICKS)
     kos = {r["home_team"]: r["kickoff_utc"] for r in con.execute(
