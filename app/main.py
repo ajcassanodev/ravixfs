@@ -1715,7 +1715,13 @@ def _dashboard_context(con, request):
         status, label = _pick_game_label(
             pteam, states, _db.player_kickoff(con, pid, season, pick_week))
         prow = con.execute(
-            "SELECT status FROM players WHERE player_id = ?", (pid,)).fetchone()
+            "SELECT * FROM players WHERE player_id = ?", (pid,)).fetchone()
+        # SUB button: same liveness as the sub validation — the feed's
+        # "live" state, or the kickoff window when the feed is empty.
+        # The display status alone hid the button whenever the feed
+        # was down (Week 12: no button all week).
+        live, _ = (_sub_game_live(con, prow, season, pick_week, states)
+                   if prow else (False, None))
         picks.append({
             "name": pname, "team": pteam, "src": st["source"],
             "player_id": pid, "points": pts, "status": status, "label": label,
@@ -1726,8 +1732,7 @@ def _dashboard_context(con, request):
             "out_label": st["sub"]["game_label"] if st["sub"] else None,
             "in_label": (st["opened_by"]["game_label"]
                          if st["opened_by"] else None),
-            "can_sub": bool(st["active"] and status == "live"
-                            and subs_left > 0),
+            "can_sub": bool(st["active"] and live and subs_left > 0),
         })
         # Lock receipt for this row (popup data): picked-at, locked-at,
         # source, and sub history. Sub-ins entered via sub, not via pick.

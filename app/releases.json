@@ -1,5 +1,14 @@
 [
  {
+  "date": "2026-12-04",
+  "version": "2026-12-04.1",
+  "title": "SUB button works even when the live feed is down",
+  "notes": [
+   "The SUB button used to appear only when the live-score feed said the game was live — with the feed down (as in Week 12), no button ever showed. It now uses the same kickoff-window check the sub itself already uses: a game started within the last 4 hours counts as live",
+   "A real bye still shows no button, and the 2-subs-per-week limit is unchanged"
+  ]
+ },
+ {
   "date": "2026-12-02",
   "version": "2026-12-02.1",
   "title": "Dashboard picks show kickoff times, not a false Bye",
