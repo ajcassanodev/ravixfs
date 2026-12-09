@@ -5,6 +5,14 @@ within LIVE_WINDOW after kickoff), fetches Tank01's getNFLBoxScore, maps the
 per-player defensive stats onto the app's scoring keys, and upserts rows into
 live_stats.
 
+The same fetch also writes the game's state (pre/in/post, quarter, clock)
+into game_states, reusing the box score — zero extra API calls. The web app
+reads game_states as its live-feed fallback (see app/gamestate.py): ESPN's
+scoreboard returns HTTP 403 from the server (IP block, Dec 2026), so
+without these rows the dashboard and /live page only ever see kickoff
+times. Games past their live window are marked final here too, so a stale
+"in" never persists after a game ends.
+
 Precedence lives in app/scoring.py: nflverse weekly_stats wins whenever a row
 exists (final numbers); live_stats only fills the gap while games are in
 progress or before the batch feed publishes.
@@ -26,10 +34,12 @@ from zoneinfo import ZoneInfo
 
 try:
     from app import audit as _audit
+    from app import gamestate as _gamestate
 except ImportError:
     # tank01_fast.py runs this module with only the poller dir on path.
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
     from app import audit as _audit
+    from app import gamestate as _gamestate
 
 API_HOST = "tank01-nfl-live-in-game-real-time-statistics-nfl.p.rapidapi.com"
 ET = ZoneInfo("America/New_York")
@@ -101,6 +111,71 @@ def _ensure_tables(con) -> None:
         "points_delta REAL NOT NULL, game_id TEXT NOT NULL DEFAULT '', "
         "detected_at TEXT NOT NULL)"
     )
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS game_states ("
+        "season INTEGER NOT NULL, week INTEGER NOT NULL, "
+        "game_id TEXT NOT NULL, away_team TEXT NOT NULL, "
+        "home_team TEXT NOT NULL, state TEXT NOT NULL, "
+        "detail TEXT NOT NULL DEFAULT '', period INTEGER NOT NULL DEFAULT 0, "
+        "clock TEXT NOT NULL DEFAULT '', fetched_at TEXT NOT NULL, "
+        "PRIMARY KEY (season, week, game_id))"
+    )
+
+
+def _upsert_game_state(con, season, week, game_id, away, home,
+                       state, detail, period, clock, fetched_at):
+    """One game_states row (the web app's live-feed fallback). Does not commit."""
+    con.execute(
+        "INSERT INTO game_states (season, week, game_id, away_team, "
+        "home_team, state, detail, period, clock, fetched_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT (season, week, game_id) DO UPDATE SET "
+        "state=excluded.state, detail=excluded.detail, "
+        "period=excluded.period, clock=excluded.clock, "
+        "fetched_at=excluded.fetched_at",
+        (season, week, game_id, away, home, state, detail, period,
+         clock, fetched_at),
+    )
+
+
+def _mark_final_games(con, now):
+    """Mark games past their live window as final, with no API call.
+
+    A stored "in" row means we saw the game live and the window has
+    closed, so it is over. A game with no row at all is likewise over
+    — the poller never saw it (key missing, budget spent, or a down
+    cycle) — and "Final" beats a stale kickoff time on the dashboard.
+    A stored "pre" row is left alone: the game was delayed past its
+    window and may still be played, and "pre" keeps the kickoff-window
+    fallbacks (labels, SUB button) working. Returns the number of
+    games newly marked final. Does not commit.
+    """
+    _ensure_tables(con)
+    n = 0
+    for r in con.execute(
+            "SELECT season, week, away_team, home_team, kickoff_utc "
+            "FROM games"):
+        try:
+            ko = datetime.fromisoformat(r["kickoff_utc"])
+        except (TypeError, ValueError):
+            continue
+        if ko.tzinfo is None:
+            ko = ko.replace(tzinfo=timezone.utc)
+        if now <= ko + LIVE_WINDOW:
+            continue
+        et_date = ko.astimezone(ET).strftime("%Y%m%d")
+        game_id = f"{et_date}_{r['away_team']}@{r['home_team']}"
+        cur = con.execute(
+            "SELECT state FROM game_states WHERE season = ? AND week = ? "
+            "AND game_id = ?",
+            (r["season"], r["week"], game_id)).fetchone()
+        if cur and cur["state"] in ("pre", "post"):
+            continue
+        _upsert_game_state(con, r["season"], r["week"], game_id,
+                           r["away_team"], r["home_team"], "post", "Final",
+                           0, "", now.isoformat())
+        n += 1
+    return n
 
 
 def _calls_used(con, month: str) -> int:
@@ -228,7 +303,15 @@ def _poll_games(con, games, key: str, now: datetime):
         if data.get("error") and not data.get("playerStats"):
             print(f"tank01: {game_id}: {data['error']}")
             continue
-        teams = set(game_id.split("_", 1)[1].split("@"))
+        # Game state for the live-feed fallback (app/gamestate.py):
+        # same box score, no extra API call.
+        parts = game_id.split("_", 1)[1].split("@")
+        teams = set(parts)
+        if len(parts) == 2:
+            state, detail, period, clock = _gamestate.tank01_game_state(data)
+            _upsert_game_state(con, season, week, game_id, parts[0],
+                               parts[1], state, detail, period, clock,
+                               fetched_at)
         pstats = data.get("playerStats") or {}
         for p in pstats.values():
             if not isinstance(p, dict):
@@ -280,10 +363,15 @@ def _budget_ok(con, month: str) -> bool:
 
 
 def run_live(con) -> str:
+    now = datetime.now(timezone.utc)
+    # Final-state bookkeeping needs no API calls, so it runs even with
+    # no key or a spent budget — a stale "in" never survives the night.
+    n_post = _mark_final_games(con, now)
+    if n_post:
+        con.commit()
     key = os.environ.get("TANK01_API_KEY", "").strip()
     if not key:
         return "tank01 live: no API key, skipping"
-    now = datetime.now(timezone.utc)
     month = _month_key(now)
     if not _budget_ok(con, month):
         return f"tank01 live: monthly budget reached ({MONTHLY_BUDGET}), skipping"

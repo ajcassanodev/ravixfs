@@ -1,5 +1,14 @@
 [
  {
+  "date": "2026-12-09",
+  "version": "2026-12-09.1",
+  "title": "Live game states now come from Tank01",
+  "notes": [
+   "ESPN's scoreboard returns HTTP 403 from the server (its IP is blocked), so the live feed was empty and the dashboard and live page could only show kickoff times — the poller now stores each game's state from the Tank01 box scores it already fetches, and the app reads those when ESPN comes back empty",
+   "Live games show their quarter and clock again (for example Q2 · 9:33), finished games show Final, and ESPN still wins whenever it has data — no extra API calls, and scoring, subs, and CPU Smart are untouched"
+  ]
+ },
+ {
   "date": "2026-12-04",
   "version": "2026-12-04.1",
   "title": "SUB button works even when the live feed is down",

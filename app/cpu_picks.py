@@ -685,7 +685,7 @@ def run_smart_subs(con, season: int, now_et: datetime = None) -> str:
         live_stints.append((s, ko))
     if not live_stints:
         return f"smart subs week {week}: no live games{edit_note}"
-    states = _gamestate.fetch_states(week)
+    states = _gamestate.fetch_states(week, con)
     best = None
     for s, ko in live_stints:
         live_out, label = _game_live(con, s["team"], s["player_id"],

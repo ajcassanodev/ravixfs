@@ -1696,7 +1696,7 @@ def _dashboard_context(con, request):
     week_total = round(sum(s["points"] for s in stints), 2)
     sub_rows = scoring.week_subs(con, mid, season, pick_week)
     subs_left = max(0, scoring.MAX_SUBS - len(sub_rows))
-    states = _gamestate.fetch_states(pick_week)
+    states = _gamestate.fetch_states(pick_week, con)
     now = datetime.now(timezone.utc)
     picks, next_lock = [], None
     try:
@@ -2193,7 +2193,7 @@ def live_view(request: Request):
     con = _db.connect()
     season = _db.current_season(con)
     week = _db.current_pick_week(con, season)
-    states = _gamestate.fetch_states(week)
+    states = _gamestate.fetch_states(week, con)
     feed_down = not states
     members = []
     live_count = 0
@@ -2869,7 +2869,7 @@ def sub_choose(request: Request, token: str, out: str = "",
     m = _sub_member_or_404(con, token)
     season = _db.current_season(con)
     week = _db.current_pick_week(con, season)
-    states = _gamestate.fetch_states(week)
+    states = _gamestate.fetch_states(week, con)
     stints = scoring.member_week_stints(con, m["id"], season, week)
     active = {s["player_id"]: s for s in stints if s["active"]}
     seen = {s["player_id"] for s in stints}
@@ -2935,7 +2935,7 @@ def sub_review(request: Request, token: str, out: str = Form(""),
     m = _sub_member_or_404(con, token)
     season = _db.current_season(con)
     week = _db.current_pick_week(con, season)
-    states = _gamestate.fetch_states(week)
+    states = _gamestate.fetch_states(week, con)
     err, info = _validate_sub(con, m, season, week, out, inn, states)
     if err:
         con.close()
@@ -2968,7 +2968,7 @@ def sub_apply(token: str, out: str = Form(""), inn: str = Form("")):
     m = _sub_member_or_404(con, token)
     season = _db.current_season(con)
     week = _db.current_pick_week(con, season)
-    states = _gamestate.fetch_states(week)
+    states = _gamestate.fetch_states(week, con)
     err, info = _validate_sub(con, m, season, week, out, inn, states)
     if err:
         _log_sub_event(con, m, season, week, "rejected", out_pid=out,
