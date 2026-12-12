@@ -1,5 +1,6 @@
 """Telegram private-message notifications (2026-12-12.7; 1-minute
-connection checks 2026-12-12.8; window recap delivery 2026-12-12.10).
+connection checks 2026-12-12.8; window recap delivery 2026-12-12.10;
+score alerts 2026-12-12.11).
 
 Replaces SMS in the settings gear menu (SMS backend stays dormant).
 Members connect once via a t.me deep link carrying a per-member random
@@ -7,9 +8,11 @@ link code; a 1-minute telegram-only timer (poller/telegram_fast.py,
 15-minute poller as fallback) reads /start <code> updates, stores the
 chat id, and from then on the site can message the member privately:
 Thursday pick reminders (mirroring email), lock warnings an hour
-before a kickoff window while slots are still open, and their
+before a kickoff window while slots are still open, their
 personal MY RECAP + Vix line after each kickoff window closes
-(held overnight when a window closes late).
+(held overnight when a window closes late), and score alerts when
+one of their picks scores (three tiers: off / big plays / every
+score, big plays by default).
 
 Config from the environment:
     TELEGRAM_BOT_TOKEN     (BotFather token; never logged)
@@ -36,11 +39,11 @@ ET = ZoneInfo("America/New_York")
 
 PICKS_NEEDED = 5
 WELCOME = ("You're connected to Prime5 Alerts. I'll message you here "
-           "when picks are open, a lock is coming, or a window recap "
-           "lands.")
+           "when picks are open, a lock is coming, a window recap "
+           "lands, or one of your picks scores.")
 TEST_MESSAGE = ("Prime5 Alerts test — you're connected. I'll message "
-                "you here when picks are open, a lock is coming, or a "
-                "window recap lands.")
+                "you here when picks are open, a lock is coming, a "
+                "window recap lands, or one of your picks scores.")
 
 
 class TelegramBlocked(Exception):
@@ -70,6 +73,11 @@ def ensure_tables(con) -> None:
         con.execute("ALTER TABLE members ADD COLUMN telegram_link_code TEXT")
     if "telegram_connected_at" not in cols:
         con.execute("ALTER TABLE members ADD COLUMN telegram_connected_at TEXT")
+    if "telegram_alert_level" not in cols:
+        # Score-alert tier (2026-12-12.11): 'off' | 'big' | 'every'.
+        # Big plays is the default for connected members.
+        con.execute("ALTER TABLE members ADD COLUMN telegram_alert_level "
+                    "TEXT NOT NULL DEFAULT 'big'")
     con.execute(
         "CREATE TABLE IF NOT EXISTS telegram_state ("
         "key TEXT PRIMARY KEY, value TEXT)")
@@ -91,6 +99,11 @@ def ensure_tables(con) -> None:
         "member_id INTEGER NOT NULL REFERENCES members(id), "
         "sent_at TEXT NOT NULL, "
         "PRIMARY KEY (season, week, window_key, member_id))")
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS telegram_score_alerts ("
+        "member_id INTEGER NOT NULL REFERENCES members(id), "
+        "event_id INTEGER NOT NULL, sent_at TEXT NOT NULL, "
+        "PRIMARY KEY (member_id, event_id))")
 
 
 def _api(method: str, payload: dict):
@@ -202,7 +215,7 @@ def _handle_start(con, chat_id, code: str) -> bool:
     return True
 
 
-def _acquire_poll_lock(con):
+def _acquire_poll_lock(con, suffix=".telegram.lock"):
     """Single-instance guard for poll_updates (2026-12-12.8).
 
     The 1-minute telegram timer and the 15-minute poller both call
@@ -214,9 +227,9 @@ def _acquire_poll_lock(con):
     """
     row = con.execute("PRAGMA database_list").fetchone()
     db_path = row["file"] if row else ""
-    lock_path = (db_path + ".telegram.lock") if db_path else \
+    lock_path = (db_path + suffix) if db_path else \
         os.path.join(os.environ.get("TMPDIR", "/tmp"),
-                     "ravixfs-telegram.lock")
+                     "ravixfs" + suffix)
     try:
         fh = open(lock_path, "a+")
     except OSError as exc:
@@ -307,6 +320,8 @@ def _pick_count(con, member_id: int, season: int, week: int) -> int:
 def _connected_members(con):
     return con.execute(
         "SELECT id, name, pick_token, telegram_chat_id, "
+        "telegram_connected_at, "
+        "COALESCE(telegram_alert_level, 'big') AS telegram_alert_level, "
         "COALESCE(is_test, 0) AS is_test FROM members "
         "WHERE telegram_opt_in = 1 AND telegram_chat_id IS NOT NULL "
         "AND telegram_chat_id != '' AND COALESCE(is_active, 1) = 1"
@@ -565,4 +580,360 @@ def run_recap_messages(con, season: int, base_url: str,
                      now_utc.isoformat()))
                 con.commit()
                 sent += 1
+    return sent
+
+
+# ---- Score alerts (2026-12-12.11) ----
+# A private message when one of the member's picks scores, in three
+# tiers chosen in the gear menu: 'off', 'big' (sacks, turnovers,
+# safeties, defensive TDs — the default), 'every' (tackles too).
+# Rides the scoring_events feed the dashboard popups use, checked
+# every minute by the telegram timer and on the 15-minute poller as
+# fallback; a flock keeps the two from double-sending, and
+# telegram_score_alerts dedupes per member per event regardless.
+#
+# Stint-aware like the popups: a subbed-out player's later plays
+# never alert, a sub-in alerts only from entry, bonus picks alert
+# (they're the member's picks) but Leg 1 judging stays base-only.
+# Events from one poll fetch for one player are one play — a
+# pick-six (interception + TD) is one combined message, and several
+# alertable plays in one cycle batch into a single message.
+#
+# No backfill: a watermark in telegram_state advances past every
+# processed event, the first run seeds it at the newest event, and
+# events from before a member connected never alert them. Downward
+# stat corrections send no retraction; recaps settle final numbers.
+ALERT_LEVELS = ("off", "big", "every")
+BIG_STATS = ("sacks", "interceptions", "forced_fumbles",
+             "fumble_recoveries", "safeties", "def_tds")
+ALERT_MAX_AGE = timedelta(hours=6)
+ALERT_BATCH_LIMIT = 500
+
+
+def _fmt_pts(value: float) -> str:
+    text = f"{abs(value):.2f}".rstrip("0")
+    if text.endswith("."):
+        text += "0"
+    return text
+
+
+def _play_label(deltas: dict):
+    """(label, is_big) for one play's {stat_key: delta}.
+
+    A half-sack (0.5) is a big play — it's a sack, worth a full
+    point. A pick-six names itself; other combined big plays join
+    with ' + ' (SACK + FORCED FUMBLE). Tackle-only plays keep the
+    mock's sentence case.
+    """
+    def n(key):
+        return deltas.get(key, 0) or 0
+
+    parts = []
+    if n("def_tds") >= 1 and n("interceptions") >= 1:
+        parts.append("PICK-SIX")
+    else:
+        if n("def_tds"):
+            parts.append("DEFENSIVE TD" if n("def_tds") == 1
+                         else f"DEFENSIVE TD ×{n('def_tds'):g}")
+        if n("interceptions"):
+            parts.append("INTERCEPTION" if n("interceptions") == 1
+                         else f"INTERCEPTION ×{n('interceptions'):g}")
+    if n("safeties"):
+        parts.append("SAFETY" if n("safeties") == 1
+                     else f"SAFETY ×{n('safeties'):g}")
+    if n("forced_fumbles") and n("fumble_recoveries"):
+        parts.append("FORCED FUMBLE + RECOVERY")
+    elif n("forced_fumbles"):
+        parts.append("FORCED FUMBLE")
+    elif n("fumble_recoveries"):
+        parts.append("FUMBLE RECOVERY")
+    if n("sacks"):
+        if n("sacks") == 0.5:
+            parts.append("HALF SACK")
+        elif n("sacks") == 1:
+            parts.append("SACK")
+        else:
+            parts.append(f"SACK ×{n('sacks'):g}")
+    if parts:
+        return " + ".join(parts), True
+    if n("tackles"):
+        return ("Tackle" if n("tackles") == 1
+                else f"Tackles ×{n('tackles'):g}"), False
+    return None, False
+
+
+def _leg1_crossing_group(con, _bonus, member_id, season, week, stints,
+                         bonus_map, groups):
+    """Key of the play group that banks Leg 1 in this batch, or None.
+
+    Works backwards from current stint stats minus this batch's
+    counted deltas, so a Leg 1 banked before deploy (or before the
+    member connected) never re-flags on a later play. Challenges on
+    bonus-only stats (solo tackles / passes defended) have no
+    scoring events, so they never flag here — the recap covers them.
+    """
+    challenge = _bonus.challenge_for(con, season, week)
+    if not challenge:
+        return None
+    kind, threshold = challenge["kind"], challenge["threshold"]
+    if kind == "turnover_play":
+        relevant = set(_bonus.TURNOVER_COLS)
+    elif kind in ("tackles", "sacks"):
+        relevant = {kind}
+    else:
+        return None
+    base = [s for s in stints if not bonus_map.get(s["player_id"], False)]
+    batch_delta = {}
+    for g in groups:
+        for e in g["events"]:
+            if e["stat_key"] in relevant:
+                batch_delta[g["player_id"]] = (
+                    batch_delta.get(g["player_id"], 0)
+                    + (e["new_total"] - e["old_total"]))
+    running = {}
+    for s in base:
+        current = _bonus._stint_challenge_value(s["stats"], kind)
+        running[s["player_id"]] = current - batch_delta.get(
+            s["player_id"], 0)
+    if any(v >= threshold for v in running.values()):
+        return None  # already banked before this batch
+    for g in groups:
+        pid = g["player_id"]
+        if pid not in running:
+            continue  # bonus pick: alerts, but never banks Leg 1
+        before = running[pid]
+        for e in g["events"]:
+            if e["stat_key"] in relevant:
+                running[pid] += e["new_total"] - e["old_total"]
+        if before < threshold <= running[pid]:
+            return g["key"]
+    return None
+
+
+def run_score_alerts(con, season: int, now_utc: datetime = None) -> int:
+    """Send score alerts for new scoring events. Returns messages
+    sent. Safe no-op without a token; per-member failures log the
+    exception class and hold the watermark so the next cycle
+    retries (dedup rows keep already-sent members from repeating)."""
+    if not configured():
+        return 0
+    ensure_tables(con)
+    lock = _acquire_poll_lock(con, suffix=".telegram-alerts.lock")
+    if lock is None:
+        return 0
+    try:
+        return _run_score_alerts_locked(con, season, now_utc)
+    finally:
+        lock.close()
+
+
+def _run_score_alerts_locked(con, season, now_utc) -> int:
+    now_utc = now_utc or datetime.now(timezone.utc)
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
+    try:
+        from . import bonus as _bonus
+        from . import scoring as _scoring
+        from . import vs_cpu as _vs_cpu
+    except ImportError:  # top-level import (tests)
+        import bonus as _bonus
+        import scoring as _scoring
+        import vs_cpu as _vs_cpu
+    try:
+        max_id = con.execute(
+            "SELECT MAX(id) AS m FROM scoring_events").fetchone()["m"] or 0
+    except Exception:
+        return 0  # scoring_events predates this deploy
+    row = con.execute(
+        "SELECT value FROM telegram_state "
+        "WHERE key = 'score_alerts_watermark'").fetchone()
+    if not row or row["value"] is None:
+        # First run: seed at the newest event; nothing old alerts.
+        con.execute(
+            "INSERT INTO telegram_state (key, value) "
+            "VALUES ('score_alerts_watermark', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (str(max_id),))
+        con.commit()
+        return 0
+    watermark = int(row["value"])
+    events = con.execute(
+        "SELECT * FROM scoring_events WHERE season = ? AND id > ? "
+        "ORDER BY id LIMIT ?", (season, watermark, ALERT_BATCH_LIMIT)
+    ).fetchall()
+    if not events:
+        # Watermark may sit past this season's events after a season
+        # rollover; keep it at the table max so it never rewinds.
+        if max_id > watermark:
+            con.execute(
+                "UPDATE telegram_state SET value = ? "
+                "WHERE key = 'score_alerts_watermark'", (str(max_id),))
+            con.commit()
+        return 0
+    members = [m for m in _connected_members(con)
+               if (m["telegram_alert_level"] or "big") in ("big", "every")]
+    sent = 0
+    failed = False
+    smart_id = _vs_cpu.smart_id(con)
+    vix_base = {}  # week -> Vix base points
+    for m in members:
+        level = m["telegram_alert_level"] or "big"
+        connected_at = None
+        if m["telegram_connected_at"]:
+            try:
+                connected_at = datetime.fromisoformat(
+                    m["telegram_connected_at"])
+                if connected_at.tzinfo is None:
+                    connected_at = connected_at.replace(
+                        tzinfo=timezone.utc)
+            except ValueError:
+                connected_at = None
+        already = {r["event_id"] for r in con.execute(
+            "SELECT event_id FROM telegram_score_alerts "
+            "WHERE member_id = ? AND event_id > ?",
+            (m["id"], watermark))}
+        by_week = {}
+        for e in events:
+            if e["id"] in already:
+                continue
+            try:
+                created = datetime.fromisoformat(e["created_at"])
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=timezone.utc)
+            except (TypeError, ValueError):
+                continue
+            if created < now_utc - ALERT_MAX_AGE:
+                continue  # stale (poller downtime); recaps settle it
+            if connected_at and created <= connected_at:
+                continue  # scored before they connected
+            by_week.setdefault(e["week"], []).append(e)
+        for week, week_events in sorted(by_week.items()):
+            try:
+                stints = _scoring.member_week_stints(
+                    con, m["id"], season, week)
+                stint_by_pid = {s["player_id"]: s for s in stints}
+                groups = {}
+                for e in week_events:
+                    st = stint_by_pid.get(e["player_id"])
+                    if st is None or not _scoring.stint_counts_event(
+                            st, e["stat_key"], e["new_total"]):
+                        continue
+                    key = (e["player_id"], e["created_at"])
+                    groups.setdefault(key, {
+                        "key": key, "player_id": e["player_id"],
+                        "name": st["name"], "events": []}
+                    )["events"].append(e)
+                if not groups:
+                    continue
+                ordered = sorted(groups.values(),
+                                 key=lambda g: g["events"][0]["id"])
+                bonus_map = _bonus.stint_bonus_map(
+                    con, m["id"], season, week)
+                crossing = _leg1_crossing_group(
+                    con, _bonus, m["id"], season, week, stints,
+                    bonus_map, ordered)
+                plays = []
+                for g in ordered:
+                    deltas = {}
+                    points = {}
+                    for e in g["events"]:
+                        deltas[e["stat_key"]] = (
+                            deltas.get(e["stat_key"], 0)
+                            + (e["new_total"] - e["old_total"]))
+                        points[e["stat_key"]] = (
+                            points.get(e["stat_key"], 0)
+                            + (e["points_delta"] or 0))
+                    label, is_big = _play_label(deltas)
+                    if label is None:
+                        continue
+                    banks = (crossing is not None
+                             and g["key"] == crossing)
+                    # A Leg 1 bank is big news even when the banking
+                    # play is a tackle: it alerts on the big tier too.
+                    if not is_big and level != "every" and not banks:
+                        continue
+                    pts = sum(points.get(k, 0) for k in BIG_STATS)
+                    if not is_big or level == "every":
+                        pts += points.get("tackles", 0)
+                    plays.append({"group": g, "label": label,
+                                  "is_big": is_big, "banks": banks,
+                                  "points": round(pts, 2)})
+                if not plays:
+                    continue
+                total = round(sum(s["points"] for s in stints), 2)
+                context = [f"Week {week} total {_fmt_pts(total)}"]
+                if any(p["banks"] for p in plays):
+                    context.append("Leg 1 banked ✓")
+                margin_key = (f"vix_margin:{season}:{week}:{m['id']}")
+                margin_sign = None
+                if any(p["is_big"] for p in plays) \
+                        and smart_id is not None and m["id"] != smart_id:
+                    if week not in vix_base:
+                        vix_base[week] = _bonus.member_base_points(
+                            con, smart_id, season, week)
+                    member_base = round(sum(
+                        s["points"] for s in stints
+                        if not bonus_map.get(s["player_id"], False)), 2)
+                    margin = round(member_base - vix_base[week], 2)
+                    margin_sign = (margin > 0) - (margin < 0)
+                    prev = con.execute(
+                        "SELECT value FROM telegram_state WHERE key = ?",
+                        (margin_key,)).fetchone()
+                    prev_sign = (int(prev["value"])
+                                 if prev and prev["value"] is not None
+                                 else None)
+                    if margin_sign != prev_sign and not (
+                            prev_sign is None and margin_sign == 0):
+                        if margin > 0:
+                            context.append(
+                                f"You lead Vix by {_fmt_pts(margin)}")
+                        elif margin < 0:
+                            context.append(
+                                f"Vix leads you by {_fmt_pts(margin)}")
+                        else:
+                            context.append("Tied with Vix")
+                lines = [f"{p['label']} — {p['group']['name']} "
+                         f"+{_fmt_pts(p['points'])}" for p in plays]
+                if len(plays) == 1 and not plays[0]["is_big"]:
+                    text = lines[0] + " · " + " · ".join(context)
+                else:
+                    text = "\n".join(lines + [" · ".join(context)])
+                try:
+                    ok = send_message(m["telegram_chat_id"], text)
+                except TelegramBlocked:
+                    mark_disconnected(con, m["id"])
+                    con.commit()
+                    break
+                if not ok:
+                    failed = True
+                    continue
+                for p in plays:
+                    for e in p["group"]["events"]:
+                        con.execute(
+                            "INSERT OR IGNORE INTO telegram_score_alerts "
+                            "(member_id, event_id, sent_at) "
+                            "VALUES (?,?,?)",
+                            (m["id"], e["id"], now_utc.isoformat()))
+                if margin_sign is not None:
+                    con.execute(
+                        "INSERT INTO telegram_state (key, value) "
+                        "VALUES (?, ?) ON CONFLICT(key) DO UPDATE "
+                        "SET value = excluded.value",
+                        (margin_key, str(margin_sign)))
+                con.commit()
+                sent += 1
+            except TelegramBlocked:
+                mark_disconnected(con, m["id"])
+                con.commit()
+                break
+            except Exception as exc:
+                log.warning("telegram score alert failed for member "
+                            "%s: %s", m["id"], type(exc).__name__)
+                failed = True
+    if not failed:
+        con.execute(
+            "UPDATE telegram_state SET value = ? "
+            "WHERE key = 'score_alerts_watermark'",
+            (str(events[-1]["id"]),))
+        con.commit()
     return sent

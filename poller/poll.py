@@ -465,6 +465,21 @@ def main(check: bool = False):
         except Exception as exc:
             print(f"tank01 live skipped: {exc}")
 
+    # ---- Telegram score alerts (2026-12-12.11) ----
+    # After live scoring so this cycle's events alert in the same
+    # run; the 1-minute telegram timer also checks, and dedup +
+    # flock keep the two from double-sending. Safe no-op without
+    # TELEGRAM_BOT_TOKEN. Never breaks the poll.
+    if not check:
+        try:
+            sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+            from app import telegram as _telegram
+            n = _telegram.run_score_alerts(con, season)
+            if n:
+                print(f"telegram score alerts sent: {n}")
+        except Exception as exc:
+            print(f"telegram score alerts skipped: {type(exc).__name__}")
+
     # ---- Audit: pick locks (2026-10-30) ----
     # Every 15-min cycle, picks whose kickoff has passed get exactly one
     # pick_locked audit row. Idempotent; safe no-op. Never breaks the poll.

@@ -132,6 +132,10 @@ def _settings_context(request):
                 "settings_telegram_connected": tg_connected,
                 "settings_telegram_opt_in": bool(
                     member.get("telegram_opt_in")),
+                "settings_telegram_alert_level": (
+                    member.get("telegram_alert_level")
+                    if member.get("telegram_alert_level")
+                    in _telegram.ALERT_LEVELS else "big"),
                 "settings_telegram_url": tg_url}
     except Exception:
         return {}
@@ -3493,11 +3497,13 @@ def save_autopicks(request: Request, token: str,
 
 @app.post("/submit/{token}/telegram")
 def save_telegram(request: Request, token: str, action: str = Form("save"),
-                  telegram_opt_in: str = Form("")):
+                  telegram_opt_in: str = Form(""),
+                  telegram_alert_level: str = Form("")):
     """Telegram settings from the gear menu (2026-12-12.7): opt-in
-    toggle (action=save), test message (action=test), disconnect
-    (action=disconnect). JSON for the menu's fetch, redirect for
-    plain forms — same pattern as reminders/autopicks."""
+    toggle + score-alert tier (action=save), test message
+    (action=test), disconnect (action=disconnect). JSON for the
+    menu's fetch, redirect for plain forms — same pattern as
+    reminders/autopicks."""
     wants_json = "application/json" in request.headers.get("accept", "")
     con = _db.connect()
     m = con.execute("SELECT * FROM members WHERE pick_token = ?", (token,)).fetchone()
@@ -3508,7 +3514,11 @@ def save_telegram(request: Request, token: str, action: str = Form("save"),
     _telegram.ensure_tables(con)
     connected = bool(member.get("telegram_chat_id"))
     result = {"ok": True, "connected": connected,
-              "telegram_opt_in": bool(member.get("telegram_opt_in"))}
+              "telegram_opt_in": bool(member.get("telegram_opt_in")),
+              "telegram_alert_level": (
+                  member.get("telegram_alert_level")
+                  if member.get("telegram_alert_level")
+                  in _telegram.ALERT_LEVELS else "big")}
     status = "saved"
     if action == "disconnect":
         _telegram.mark_disconnected(con, member["id"])
@@ -3542,12 +3552,18 @@ def save_telegram(request: Request, token: str, action: str = Form("save"),
                               "error": "Couldn't send the test message — "
                                        "try again in a minute."}
                     status = "error"
-    else:  # save the opt-in toggle
+    else:  # save the opt-in toggle + score-alert tier
         opt_in = 1 if (telegram_opt_in == "1" and connected) else 0
-        con.execute("UPDATE members SET telegram_opt_in = ? WHERE id = ?",
-                    (opt_in, member["id"]))
+        level = (telegram_alert_level
+                 if telegram_alert_level in _telegram.ALERT_LEVELS
+                 else result["telegram_alert_level"])
+        con.execute(
+            "UPDATE members SET telegram_opt_in = ?, "
+            "telegram_alert_level = ? WHERE id = ?",
+            (opt_in, level, member["id"]))
         con.commit()
         result["telegram_opt_in"] = bool(opt_in)
+        result["telegram_alert_level"] = level
     con.close()
     if wants_json:
         return JSONResponse(result,

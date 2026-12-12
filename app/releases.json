@@ -1,6 +1,16 @@
 [
  {
   "date": "2026-12-12",
+  "version": "2026-12-12.11",
+  "title": "Score alerts in Telegram",
+  "notes": [
+   "Connected Telegram members now get a private message when one of their picks scores: 'SACK — David Bailey +2.0' with your running week total underneath, a 'Leg 1 banked ✓' flag on the play that banks it, and a note when the lead over Vix changes hands",
+   "Pick your level in the gear menu under Score alerts: Off, Big plays (sacks, turnovers, safeties, defensive TDs — the default), or Every score if you want the tackles too. A pick-six is one combined message, and several plays landing at once batch into a single message instead of a buzz each",
+   "Alerts are stint-aware — a subbed-out player's later plays never message you — and only plays after this release alert; nothing old is backfilled. The Telegram toggle in the gear menu still controls everything"
+  ]
+ },
+ {
+  "date": "2026-12-12",
   "version": "2026-12-12.10",
   "title": "Your recap, delivered to Telegram",
   "notes": [

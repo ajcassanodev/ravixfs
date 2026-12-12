@@ -106,6 +106,18 @@ nav{align-items:center}
 .telegram-link{background:none;border:none;padding:0;margin:0;min-height:0;
   color:var(--muted);font-size:12px;text-decoration:underline;cursor:pointer}
 .telegram-link:hover{color:var(--text)}
+/* Score-alert tier picker (2026-12-12.11): segmented radios */
+.alert-level-label{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;
+  color:var(--muted);font-weight:700;margin:10px 0 6px}
+.alert-levels{display:flex;background:var(--bg);border:1px solid var(--line);
+  border-radius:10px;padding:3px;gap:3px;margin-bottom:6px}
+.alert-levels label{flex:1;text-align:center;font-size:12.5px;color:var(--muted);
+  padding:8px 4px;border-radius:8px;cursor:pointer}
+.alert-levels input{position:absolute;opacity:0;pointer-events:none}
+.alert-levels label:has(input:checked){background:var(--gold);color:#14100a;
+  font-weight:700}
+.alert-levels label:has(input:focus-visible){outline:2px solid var(--cyan);
+  outline-offset:1px}
 
 /* ---- Release notes page ---- */
 .release-entry{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:14px 0}

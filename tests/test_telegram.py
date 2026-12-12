@@ -231,12 +231,16 @@ class TestNoEnv(TelegramBase):
                 self.con, SEASON, "https://x"), 0)
             self.assertEqual(_tg.run_recap_messages(
                 self.con, SEASON, "https://x"), 0)
+            self.assertEqual(_tg.run_score_alerts(self.con, SEASON), 0)
         self.assertEqual(self.sent, [])
-        # No token: the no-backfill marker is not seeded either, so
+        # No token: the no-backfill markers are not seeded either, so
         # configuring the bot later still can't blast old windows.
         self.assertIsNone(self.con.execute(
             "SELECT value FROM telegram_state "
             "WHERE key = 'recaps_since'").fetchone())
+        self.assertIsNone(self.con.execute(
+            "SELECT value FROM telegram_state "
+            "WHERE key = 'score_alerts_watermark'").fetchone())
 
     def test_no_username_no_connect_url(self):
         self.add_member()
@@ -411,6 +415,267 @@ class TestRecapMessages(TelegramBase):
             datetime(2026, 12, 14, 13, 0, tzinfo=timezone.utc))
 
 
+class TestScoreAlerts(TelegramBase):
+    """2026-12-12.11: score alerts in three tiers, riding
+    scoring_events. Week 14, Sunday Dec 13, 2026 early window."""
+
+    NOW = datetime(2026, 12, 13, 19, 0, tzinfo=timezone.utc)
+    T0 = "2026-12-13T18:40:00+00:00"
+    T1 = "2026-12-13T18:50:00+00:00"
+
+    def setUp(self):
+        super().setUp()
+        self.add_member(1, telegram_chat_id="555", telegram_opt_in=1,
+                        telegram_connected_at="2026-12-12T20:00:00+00:00")
+        self.add_member(4, "CPU Smart", "tok4")
+        for pid, name, team in [("bailey", "David Bailey", "DEN"),
+                                ("gordon", "Kyler Gordon", "CHI"),
+                                ("watt", "T.J. Watt", "PIT"),
+                                ("rousseau", "Greg Rousseau", "BUF"),
+                                ("mafe", "Boye Mafe", "CIN"),
+                                ("ponder", "Elijah Ponder", "NE")]:
+            self.con.execute(
+                "INSERT INTO players (player_id, name, team, position, "
+                "position_group, status) VALUES (?, ?, ?, 'LB', 'LB', "
+                "'ACT')", (pid, name, team))
+        self.con.execute(
+            "INSERT INTO bonus_challenges VALUES "
+            "(?, 14, 'sacks', 1, '1+ sack by one player', 'x')",
+            (SEASON,))
+        self.con.commit()
+        # First run seeds the no-backfill watermark.
+        self.assertEqual(self.run_alerts(), 0)
+
+    def run_alerts(self, now=None):
+        return _tg.run_score_alerts(self.con, SEASON,
+                                    now_utc=now or self.NOW)
+
+    def pick(self, mid, pid, bonus=0):
+        self.con.execute(
+            "INSERT INTO weekly_picks VALUES (?, ?, ?, 14, 'x', "
+            "'manual', ?)", (mid, pid, SEASON, bonus))
+        self.con.commit()
+
+    def stats(self, pid, **kw):
+        cols = ["tackles", "sacks", "interceptions", "forced_fumbles",
+                "fumble_recoveries", "safeties", "def_tds"]
+        self.con.execute(
+            f"INSERT INTO weekly_stats (player_id, season, week, "
+            f"{', '.join(cols)}) VALUES (?, ?, 14, "
+            f"{', '.join('?' * len(cols))})",
+            (pid, SEASON, *[kw.get(c, 0) for c in cols]))
+        self.con.commit()
+
+    def event(self, pid, stat, old, new, pts, at=None):
+        self.con.execute(
+            "INSERT INTO scoring_events (player_id, season, week, "
+            "stat_key, old_total, new_total, points_delta, game_id, "
+            "created_at) VALUES (?, ?, 14, ?, ?, ?, ?, 'g', ?)",
+            (pid, SEASON, stat, old, new, pts, at or self.T0))
+        self.con.commit()
+
+    def test_big_play_alert_with_leg1_and_vix_lead(self):
+        self.pick(1, "bailey")
+        self.pick(4, "ponder")
+        self.stats("bailey", tackles=3, sacks=1)   # 2.3 pts
+        self.stats("ponder", tackles=5)            # Vix base 0.5
+        self.event("bailey", "sacks", 0, 1, 2.0)
+        self.assertEqual(self.run_alerts(), 1)
+        chat, text = self.sent[0]
+        self.assertEqual(chat, "555")
+        self.assertEqual(
+            text,
+            "SACK — David Bailey +2.0\n"
+            "Week 14 total 2.3 · Leg 1 banked ✓ · "
+            "You lead Vix by 1.8")
+        # Dedup: next cycle sends nothing.
+        self.assertEqual(self.run_alerts(
+            self.NOW + timedelta(minutes=1)), 0)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_leg1_flag_only_on_banking_play(self):
+        self.pick(1, "bailey")
+        self.stats("bailey", sacks=1)
+        self.event("bailey", "sacks", 0, 1, 2.0)
+        self.assertEqual(self.run_alerts(), 1)
+        self.assertIn("Leg 1 banked ✓", self.sent[0][1])
+        self.con.execute(
+            "UPDATE weekly_stats SET sacks = 2 WHERE player_id='bailey'")
+        self.con.commit()
+        self.event("bailey", "sacks", 1, 2, 2.0, at=self.T1)
+        self.assertEqual(self.run_alerts(
+            self.NOW + timedelta(minutes=15)), 1)
+        self.assertNotIn("Leg 1 banked", self.sent[1][1])
+
+    def test_tiers_filter_tackles(self):
+        self.add_member(2, "Chris Cassano", "tok2",
+                        telegram_chat_id="556", telegram_opt_in=1,
+                        telegram_alert_level="every",
+                        telegram_connected_at="2026-12-12T20:00:00+00:00")
+        self.add_member(3, "Tim Biroscak", "tok3",
+                        telegram_chat_id="557", telegram_opt_in=1,
+                        telegram_alert_level="off",
+                        telegram_connected_at="2026-12-12T20:00:00+00:00")
+        for mid in (1, 2, 3):
+            self.pick(mid, "watt")
+        self.stats("watt", tackles=1, sacks=1)
+        self.event("watt", "tackles", 0, 1, 0.1)
+        self.event("watt", "sacks", 0, 1, 2.0, at=self.T1)
+        self.assertEqual(self.run_alerts(), 2)  # big + every, not off
+        by_chat = dict(self.sent)
+        self.assertNotIn("557", by_chat)
+        # Big tier: sack only. Every score: tackle line too.
+        self.assertEqual(by_chat["555"].count("\n"), 1)
+        self.assertIn("SACK — T.J. Watt +2.0", by_chat["555"])
+        self.assertNotIn("Tackle", by_chat["555"])
+        self.assertIn("Tackle — T.J. Watt +0.1", by_chat["556"])
+        self.assertIn("SACK — T.J. Watt +2.0", by_chat["556"])
+
+    def test_tackle_only_every_score_format(self):
+        self.con.execute(
+            "UPDATE members SET telegram_alert_level='every' WHERE id=1")
+        self.con.commit()
+        self.pick(1, "watt")
+        self.stats("watt", tackles=3)
+        self.event("watt", "tackles", 2, 3, 0.1)
+        self.assertEqual(self.run_alerts(), 1)
+        self.assertEqual(
+            self.sent[0][1],
+            "Tackle — T.J. Watt +0.1 · Week 14 total 0.3")
+
+    def test_pick_six_is_one_combined_message(self):
+        self.pick(1, "gordon")
+        self.stats("gordon", tackles=1, interceptions=1, def_tds=1)
+        self.event("gordon", "interceptions", 0, 1, 3.0)
+        self.event("gordon", "def_tds", 0, 1, 6.0)
+        self.event("gordon", "tackles", 0, 1, 0.1)
+        self.assertEqual(self.run_alerts(), 1)
+        text = self.sent[0][1]
+        self.assertIn("PICK-SIX — Kyler Gordon +9.0", text)
+        self.assertEqual(text.count("Kyler Gordon"), 1)
+
+    def test_half_sack_is_big_play(self):
+        self.pick(1, "bailey")
+        self.stats("bailey", sacks=0.5)
+        self.event("bailey", "sacks", 0, 0.5, 1.0)
+        self.assertEqual(self.run_alerts(), 1)
+        self.assertIn("HALF SACK — David Bailey +1.0", self.sent[0][1])
+        # Half a sack does not clear the 1+ sack challenge.
+        self.assertNotIn("Leg 1 banked", self.sent[0][1])
+
+    def test_multiple_plays_batch_into_one_message(self):
+        self.pick(1, "bailey")
+        self.pick(1, "gordon")
+        self.stats("bailey", sacks=1)
+        self.stats("gordon", interceptions=1)
+        self.event("bailey", "sacks", 0, 1, 2.0)
+        self.event("gordon", "interceptions", 0, 1, 3.0, at=self.T1)
+        self.assertEqual(self.run_alerts(), 1)
+        text = self.sent[0][1]
+        self.assertIn("SACK — David Bailey +2.0", text)
+        self.assertIn("INTERCEPTION — Kyler Gordon +3.0", text)
+        self.assertIn("Week 14 total 5.0", text)
+
+    def test_subbed_out_player_never_alerts(self):
+        self.pick(1, "rousseau")
+        self.stats("rousseau", tackles=2, sacks=1)
+        self.stats("mafe", tackles=1, sacks=1)
+        self.con.execute(
+            "INSERT INTO weekly_subs (member_id, season, week, "
+            "out_player_id, in_player_id, subbed_at, game_label, "
+            "out_stats, in_stats) VALUES (1, ?, 14, 'rousseau', "
+            "'mafe', 'x', 'Q2', ?, ?)",
+            (SEASON,
+             json.dumps({"tackles": 2, "sacks": 0}),
+             json.dumps({"tackles": 1, "sacks": 0})))
+        self.con.commit()
+        # Rousseau's sack came after the sub; Mafe's counts.
+        self.event("rousseau", "sacks", 0, 1, 2.0)
+        self.event("mafe", "sacks", 0, 1, 2.0, at=self.T1)
+        self.assertEqual(self.run_alerts(), 1)
+        text = self.sent[0][1]
+        self.assertIn("SACK — Boye Mafe +2.0", text)
+        self.assertNotIn("Rousseau", text)
+
+    def test_bonus_pick_alerts_but_never_banks_leg1(self):
+        self.pick(1, "bailey", bonus=1)
+        self.stats("bailey", sacks=1)
+        self.event("bailey", "sacks", 0, 1, 2.0)
+        self.assertEqual(self.run_alerts(), 1)
+        self.assertIn("SACK — David Bailey +2.0", self.sent[0][1])
+        self.assertNotIn("Leg 1 banked", self.sent[0][1])
+
+    def test_tackle_banking_leg1_alerts_on_big_tier(self):
+        self.con.execute(
+            "UPDATE bonus_challenges SET kind='tackles', threshold=5, "
+            "label='5+ tackles by one player'")
+        self.con.commit()
+        self.pick(1, "bailey")
+        self.stats("bailey", tackles=5)
+        self.event("bailey", "tackles", 4, 5, 0.1)
+        self.assertEqual(self.run_alerts(), 1)
+        self.assertIn("Leg 1 banked ✓", self.sent[0][1])
+
+    def test_no_backfill_and_pre_connect_events_skipped(self):
+        # Event exists before the first-ever run seeds the watermark.
+        self.pick(1, "bailey")
+        self.stats("bailey", sacks=2)
+        self.event("bailey", "sacks", 0, 1, 2.0)
+        self.con.execute(
+            "DELETE FROM telegram_state "
+            "WHERE key='score_alerts_watermark'")
+        self.con.commit()
+        self.assertEqual(self.run_alerts(), 0)
+        self.assertEqual(self.run_alerts(
+            self.NOW + timedelta(minutes=1)), 0)
+        self.assertEqual(self.sent, [])
+        # A member who connected after a play never hears about it.
+        self.add_member(2, "Chris Cassano", "tok2",
+                        telegram_chat_id="556", telegram_opt_in=1,
+                        telegram_connected_at="2026-12-13T18:45:00+00:00")
+        self.pick(2, "bailey")
+        self.event("bailey", "sacks", 1, 2, 2.0, at=self.T0)
+        self.assertEqual(self.run_alerts(
+            self.NOW + timedelta(minutes=15)), 1)  # Adam only
+        self.assertEqual([c for c, _t in self.sent], ["555"])
+
+    def test_failed_send_retries_without_duplicate(self):
+        self.pick(1, "bailey")
+        self.stats("bailey", sacks=1)
+        self.event("bailey", "sacks", 0, 1, 2.0)
+        with mock.patch.object(_tg, "send_message",
+                               return_value=False) as send:
+            self.assertEqual(self.run_alerts(), 0)
+            self.assertEqual(send.call_count, 1)
+        # Watermark held: the retry sends it, once.
+        self.assertEqual(self.run_alerts(
+            self.NOW + timedelta(minutes=1)), 1)
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.run_alerts(
+            self.NOW + timedelta(minutes=2)), 0)
+
+    def test_blocked_bot_marks_disconnected(self):
+        self.pick(1, "bailey")
+        self.stats("bailey", sacks=1)
+        self.event("bailey", "sacks", 0, 1, 2.0)
+        with mock.patch.object(_tg, "send_message",
+                               side_effect=_tg.TelegramBlocked("x")):
+            self.assertEqual(self.run_alerts(), 0)
+        m = self.member()
+        self.assertIsNone(m["telegram_chat_id"])
+        self.assertEqual(m["telegram_opt_in"], 0)
+
+    def test_opted_out_skipped(self):
+        self.con.execute(
+            "UPDATE members SET telegram_opt_in=0 WHERE id=1")
+        self.con.commit()
+        self.pick(1, "bailey")
+        self.stats("bailey", sacks=1)
+        self.event("bailey", "sacks", 0, 1, 2.0)
+        self.assertEqual(self.run_alerts(), 0)
+        self.assertEqual(self.sent, [])
+
+
 class TestSettingsSection(unittest.TestCase):
     def _render(self, **over):
         ctx = {
@@ -420,6 +685,7 @@ class TestSettingsSection(unittest.TestCase):
             "settings_telegram_username": "",
             "settings_telegram_connected": False,
             "settings_telegram_opt_in": False,
+            "settings_telegram_alert_level": "big",
             "settings_telegram_url": "",
         }
         ctx.update(over)
@@ -438,6 +704,9 @@ class TestSettingsSection(unittest.TestCase):
         self.assertIn("Connect Telegram", html)
         self.assertIn("https://t.me/Prime5AlertsBot?start=abc", html)
         self.assertIn("no phone number needed", html)
+        # Both states render; the picker lives in the connected box,
+        # which stays hidden until the member connects.
+        self.assertIn('id="telegramConnected" hidden', html)
 
     def test_connected_state(self):
         html = self._render(
@@ -448,6 +717,26 @@ class TestSettingsSection(unittest.TestCase):
         self.assertIn('name="telegram_opt_in" value="1"', html)
         self.assertIn("Send test message", html)
         self.assertIn("Disconnect", html)
+        self.assertIn(
+            "Recaps after each window, lock warnings, and score "
+            "alerts.", html)
+        # Segmented picker, Big plays selected by default.
+        self.assertIn("Score alerts", html)
+        self.assertIn('value="off"', html)
+        self.assertIn('value="big" checked', html)
+        self.assertIn('value="every"', html)
+        self.assertIn(
+            "Big plays: sacks, turnovers, safeties, defensive TDs. "
+            "Every score adds tackles too.", html)
+
+    def test_picker_reflects_saved_level(self):
+        html = self._render(
+            settings_telegram_username="Prime5AlertsBot",
+            settings_telegram_connected=True,
+            settings_telegram_opt_in=True,
+            settings_telegram_alert_level="every")
+        self.assertIn('value="every" checked', html)
+        self.assertNotIn('value="big" checked', html)
 
     def test_settings_js_fetch_urls_use_getattribute(self):
         # Regression (2026-12-12.9): the Telegram form's buttons are
@@ -498,6 +787,25 @@ class TestEndpoints(TelegramBase):
         self.assertTrue(body["ok"])
         self.assertFalse(body["telegram_opt_in"])
         self.assertEqual(self.member()["telegram_opt_in"], 0)
+        # No level sent: the stored tier survives.
+        self.assertEqual(body["telegram_alert_level"], "big")
+        self.assertEqual(self.member()["telegram_alert_level"], "big")
+
+    def test_alert_level_save_json(self):
+        resp = _main.save_telegram(
+            self._req(), "tok1", action="save", telegram_opt_in="1",
+            telegram_alert_level="every")
+        body = json.loads(resp.body)
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["telegram_alert_level"], "every")
+        self.assertEqual(self.member()["telegram_alert_level"], "every")
+        # A bogus level never overwrites the stored one.
+        resp = _main.save_telegram(
+            self._req(), "tok1", action="save", telegram_opt_in="1",
+            telegram_alert_level="everything")
+        self.assertEqual(json.loads(resp.body)["telegram_alert_level"],
+                         "every")
+        self.assertEqual(self.member()["telegram_alert_level"], "every")
 
     def test_disconnect_json_rotates_code(self):
         resp = _main.save_telegram(self._req(), "tok1",
@@ -566,10 +874,13 @@ class TestFastCheck(TelegramBase):
             "text": f"/start {code}", "chat": {"id": 555}}}]
         fast = self._fast_module()
         with mock.patch.object(_tg, "run_telegram_reminders") as rem, \
-                mock.patch.object(_tg, "run_lock_warnings") as warn:
+                mock.patch.object(_tg, "run_lock_warnings") as warn, \
+                mock.patch.object(_tg, "run_score_alerts",
+                                  return_value=0) as alerts:
             self.assertEqual(fast.main(), 0)
         rem.assert_not_called()
         warn.assert_not_called()
+        alerts.assert_called_once()
         m = self.member()
         self.assertEqual(m["telegram_chat_id"], "555")
         self.assertEqual(self.sent, [(555, _tg.WELCOME)])
