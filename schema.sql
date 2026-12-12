@@ -339,3 +339,27 @@ CREATE TABLE IF NOT EXISTS audit_events (
   detail       TEXT NOT NULL DEFAULT '{}',
   created_at   TEXT NOT NULL
 );
+
+-- The Recap LLM writer (2026-12-12.3): cached Muse paragraphs, one
+-- row per season+week+window+member. facts_hash covers the story
+-- facts; a corrected score changes it and the text regenerates.
+-- Composed fallback text is never stored here. See app/recap.py.
+CREATE TABLE IF NOT EXISTS recap_cache (
+  season       INTEGER NOT NULL,
+  week         INTEGER NOT NULL,
+  window_key   TEXT NOT NULL,
+  member_id    INTEGER NOT NULL,
+  facts_hash   TEXT NOT NULL,
+  model        TEXT NOT NULL,
+  text         TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  PRIMARY KEY (season, week, window_key, member_id)
+);
+
+-- Recap API usage by month (calls + tokens), mirroring tank01_usage.
+CREATE TABLE IF NOT EXISTS recap_usage (
+  month             TEXT NOT NULL PRIMARY KEY,
+  calls             INTEGER NOT NULL DEFAULT 0,
+  prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0
+);

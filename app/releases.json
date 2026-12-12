@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-12-12",
+  "version": "2026-12-12.3",
+  "title": "The Recap gets a Muse writer",
+  "notes": [
+   "The dashboard Recap paragraph is now written by Muse, Meta's AI, from the same league facts the card has always used — window results, the week's lead, your Leg 1 status, picks still to come. The grounding rules are strict: only names and numbers from the league's actual results, nothing invented, and a tied lead still reads as a tie",
+   "Each member's paragraph is generated once per window and cached, so the dashboard's minute-by-minute refresh never re-asks the model; a corrected score rewrites it. If the AI is unreachable for any reason, the card falls back to the built-in writer from the last release — the card never breaks and never goes blank"
+  ]
+ },
+ {
+  "date": "2026-12-12",
   "version": "2026-12-12.2",
   "title": "The Recap — a written summary on your dashboard",
   "notes": [

@@ -2,31 +2,262 @@
 
 The dashboard recap card shows one paragraph of sports-wire prose per
 closed kickoff window, personalized to the signed-in member. This
-module is the writer seam: `write_recap(facts)` takes a plain,
+module is the writer seam: `write_recap(facts, con)` takes a plain,
 JSON-serializable facts dict assembled in app/main.py (window results,
 leaderboard as of the window's end, the member's picks and Leg 1
 status, what's still to play, season standing for finals) and returns
 the paragraph.
 
-There is no LLM API key on the server yet, so v1 is a grounded
-composition engine: beats (window story, leaderboard, personal, Leg 1,
-what's left / season wrap) assembled from the facts with seeded
-phrasing variety, so consecutive windows don't read identically but
-the same window always reads the same on refresh. Every number in the
-prose comes from the facts dict; the writer invents nothing. When an
-LLM key lands, `write_recap` can send the same facts to a model and
-fall back to `compose_recap` on any failure — storage and surfaces
-don't change.
+Two writers sit behind the seam:
+
+- The Muse writer (2026-12-12.3): when MODEL_API_KEY is set in the
+  server env, the facts go to Meta's Model API (Chat Completions
+  shape, muse-ember-1.1 unless RECAP_MODEL overrides) under a system
+  prompt that fixes the voice and hard grounding rules — only the
+  names and numbers in the facts, nothing invented. Successful text
+  is cached in recap_cache keyed by (season, week, window, member)
+  with a hash of the story facts, so the 60s dashboard poll never
+  re-calls the API and a corrected score (changed hash) regenerates.
+- The composition engine (v1): grounded beats assembled from the
+  facts with seeded phrasing variety. It is the permanent fallback —
+  no key, no DB connection, API timeout/error/malformed reply all
+  return composed text exactly as before, and composed text is never
+  cached, so a transient outage can't pin the fallback. A failed
+  call also starts a short in-process backoff so a down API isn't
+  retried on every poll.
 
 Voice: confident sports-wire, Ravix brand. No hype clichés, no
 exclamation marks. Three to five sentences.
 """
+import hashlib
+import json
+import logging
+import os
 import random
+import time
+import urllib.request
+from datetime import datetime, timezone
+
+log = logging.getLogger("ravixfs.recap")
+
+_API_URL = "https://api.meta.ai/v1/chat/completions"
+_DEFAULT_MODEL = "muse-ember-1.1"
+_TIMEOUT = 8  # seconds; single attempt, never block the dashboard
+_BACKOFF_SECONDS = 300
+_backoff_until = 0.0  # time.monotonic() deadline after a failed call
 
 
-def write_recap(facts: dict) -> str:
-    """Facts in, paragraph out. The pluggable writer interface."""
-    return compose_recap(facts)
+def write_recap(facts: dict, con=None) -> str:
+    """Facts in, paragraph out. The pluggable writer interface.
+
+    The LLM writer needs the DB connection for its cache — caching is
+    mandatory because the dashboard re-renders every 60s — so without
+    a key or a connection this is exactly the v1 composer.
+    """
+    key = os.environ.get("MODEL_API_KEY", "").strip()
+    if not key or con is None:
+        return compose_recap(facts)
+    try:
+        return _llm_recap(facts, con, key)
+    except Exception as exc:
+        # Any failure — HTTP, timeout, malformed reply, DB hiccup —
+        # falls back to the composer and backs off, so a down API is
+        # retried at most once per backoff window, not once per poll.
+        # Log the failure class only; never key material.
+        global _backoff_until
+        _backoff_until = time.monotonic() + _BACKOFF_SECONDS
+        log.warning("recap LLM writer failed (%s); composed fallback, "
+                    "backing off %ss", type(exc).__name__,
+                    _BACKOFF_SECONDS)
+        return compose_recap(facts)
+
+
+# ------------------------------------------------------------- LLM writer
+
+_SYSTEM_PROMPT = """\
+You write The Recap for Ravix Fantasy Sports, a weekly NFL \
+defensive-player fantasy game. Members pick five defensive players \
+each week and score fantasy points for tackles, sacks, turnovers and \
+defensive touchdowns. Two bonus mechanics matter: Leg 1 is a weekly \
+single-player challenge (for example, one pick recording 1+ sack); \
+banking Leg 1 unlocks Leg 2, beating the computer opponent CPU \
+Smart's base-five score. Each leg earns a bonus pick the following \
+week.
+
+Write one paragraph of three to five sentences recapping the most \
+recent set of games for the signed-in member, using the JSON facts \
+provided. Cover what the window did to the week's lead, the member's \
+own return, their Leg 1 status, and what is still to play. If \
+is_final is true, this is the full week recap: give the result and \
+the season standing from the season facts.
+
+Voice: confident sports-wire, plain and direct. No hype clichés, no \
+exclamation marks, no emojis, no headline — just the paragraph. Do \
+not mention being an AI, the facts, or JSON.
+
+Grounding rules — these are absolute:
+- Use ONLY the names, numbers and facts in the JSON. Never invent NFL \
+game scores, team results, injuries, weather, or any statistic that \
+is not present.
+- Points are fantasy points; show them to one decimal place.
+- A tied lead is a tie. Never describe a tied member as the sole \
+leader.
+- Leg 1 and Leg 2 status exactly as the facts state. If \
+leg1.my_banked is false, the member has not banked Leg 1. Leg 2 only \
+counts once Leg 1 is banked; if it is not banked, do not present \
+beating CPU Smart as earning anything.
+- Address the signed-in member as "you". Other members by first \
+name. CPU Smart and CPU Random are computer opponents; name them as \
+such.
+- Picks in me.remaining have not played yet; never write as if they \
+have."""
+
+
+def _model() -> str:
+    return os.environ.get("RECAP_MODEL", "").strip() or _DEFAULT_MODEL
+
+
+def _prompt_facts(facts: dict) -> dict:
+    """The facts the model may use: story only. Identity fields
+    (seed/member/window key) and the live strip numbers
+    (me.season_rank/season_total, which move during live games and
+    already render under the paragraph) stay out, so the model can't
+    cite a number that churns between polls."""
+    out = {k: v for k, v in facts.items()
+           if k not in ("seed", "is_previous", "member_id",
+                        "window_key", "season_year")}
+    me = dict(out.get("me") or {})
+    me.pop("season_rank", None)
+    me.pop("season_total", None)
+    out["me"] = me
+    return out
+
+
+def _facts_hash(facts: dict, model: str) -> str:
+    """Hash of the story facts. Regeneration triggers: a corrected
+    score, a Leg 1 bank, remaining picks narrowing at kickoff, the
+    Leg 2 lead changing hands, a model change. The smart base scores
+    move live during games, so only who leads is hashed — the exact
+    numbers in the cached text refresh when the lead flips or the
+    next window closes, instead of re-calling on every poll."""
+    story = _prompt_facts(facts)
+    smart = story.get("smart")
+    if smart:
+        diff = (smart.get("my_base") or 0) - (smart.get("smart_base")
+                                              or 0)
+        story["smart"] = {"lead": (diff > 0) - (diff < 0)}
+    blob = json.dumps({"model": model, "facts": story},
+                      sort_keys=True, separators=(",", ":"),
+                      default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def ensure_tables(con) -> None:
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS recap_cache ("
+        "season INTEGER NOT NULL, week INTEGER NOT NULL, "
+        "window_key TEXT NOT NULL, member_id INTEGER NOT NULL, "
+        "facts_hash TEXT NOT NULL, model TEXT NOT NULL, "
+        "text TEXT NOT NULL, created_at TEXT NOT NULL, "
+        "PRIMARY KEY (season, week, window_key, member_id))"
+    )
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS recap_usage ("
+        "month TEXT NOT NULL PRIMARY KEY, "
+        "calls INTEGER NOT NULL DEFAULT 0, "
+        "prompt_tokens INTEGER NOT NULL DEFAULT 0, "
+        "completion_tokens INTEGER NOT NULL DEFAULT 0)"
+    )
+
+
+def _llm_recap(facts: dict, con, key: str) -> str:
+    season, week = facts.get("season_year"), facts.get("week")
+    window_key, member_id = facts.get("window_key"), facts.get(
+        "member_id")
+    if season is None or week is None or not window_key \
+            or member_id is None:
+        # No cache identity — never call the API uncached.
+        return compose_recap(facts)
+    ensure_tables(con)
+    model = _model()
+    fhash = _facts_hash(facts, model)
+    row = con.execute(
+        "SELECT text, facts_hash FROM recap_cache WHERE season = ? "
+        "AND week = ? AND window_key = ? AND member_id = ?",
+        (season, week, window_key, member_id)).fetchone()
+    if row and row["facts_hash"] == fhash and row["text"]:
+        return row["text"]
+    if time.monotonic() < _backoff_until:
+        return compose_recap(facts)
+    text, usage = _call_api(key, model, facts)
+    now = datetime.now(timezone.utc)
+    con.execute(
+        "INSERT INTO recap_cache (season, week, window_key, member_id,"
+        " facts_hash, model, text, created_at) VALUES (?,?,?,?,?,?,?,?)"
+        " ON CONFLICT (season, week, window_key, member_id) DO UPDATE"
+        " SET facts_hash = excluded.facts_hash, model = excluded.model,"
+        " text = excluded.text, created_at = excluded.created_at",
+        (season, week, window_key, member_id, fhash, model, text,
+         now.isoformat()))
+    con.execute(
+        "INSERT INTO recap_usage (month, calls, prompt_tokens,"
+        " completion_tokens) VALUES (?, 1, ?, ?)"
+        " ON CONFLICT (month) DO UPDATE SET calls = calls + 1,"
+        " prompt_tokens = prompt_tokens + excluded.prompt_tokens,"
+        " completion_tokens = completion_tokens"
+        " + excluded.completion_tokens",
+        (now.strftime("%Y-%m"),
+         int((usage or {}).get("prompt_tokens") or 0),
+         int((usage or {}).get("completion_tokens") or 0)))
+    con.commit()
+    return text
+
+
+def _call_api(key: str, model: str, facts: dict):
+    """One Chat Completions call. Returns (paragraph, usage dict).
+    Raises on any HTTP, timeout, or malformed-response failure."""
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": _SYSTEM_PROMPT},
+            {"role": "user",
+             "content": "Facts:\n" + json.dumps(
+                 _prompt_facts(facts), indent=1, sort_keys=True,
+                 default=str)},
+        ],
+        "max_tokens": 300,
+        "temperature": 0.7,
+    }
+    req = urllib.request.Request(
+        _API_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization": f"Bearer {key}",
+                 "Content-Type": "application/json",
+                 "User-Agent": "ravixfs-recap/1.0"},
+        method="POST")
+    with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    choices = data.get("choices") or []
+    content = ((choices[0].get("message") or {}).get("content")
+               if choices else None)
+    text = _clean_paragraph(content)
+    if not text:
+        raise ValueError("empty or unusable model response")
+    return text, data.get("usage") or {}
+
+
+def _clean_paragraph(content) -> str:
+    """Model text -> one clean paragraph, or '' if unusable."""
+    if not isinstance(content, str):
+        return ""
+    text = " ".join(content.split())
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        text = text[1:-1].strip()
+    # Voice rule: no exclamation marks, even if the model slips.
+    text = text.replace("!", ".").replace("..", ".")
+    if not 40 <= len(text) <= 1500:
+        return ""
+    return text
 
 
 # ---------------------------------------------------------------- helpers

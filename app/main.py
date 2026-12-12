@@ -1160,16 +1160,17 @@ def _ensure_news_posts(con, season: int, week: int, entries, member_lines):
 # recap — normally the previous week's final, labeled as such — and
 # hides entirely when nothing has completed yet (Week 1 pre-Thursday).
 #
-# The writer lives in app/recap.py behind write_recap(facts): facts in,
-# paragraph out, so an LLM writer can replace the v1 composition
-# engine later without touching storage or surfaces. There is no
-# storage: the paragraph is composed deterministically from current
-# data on each dashboard load (seeded per season+week+window+member,
-# so it never flickers on the 60s poll), which also means a corrected
-# score refreshes the text on the next load — no stale persisted copy
-# to amend. Facts judge the leaderboard as of the window's end, like
-# the ticker headline; the stat strip under the paragraph is live
-# (this week's points so far, the Leg 1 challenge, season rank).
+# The writer lives in app/recap.py behind write_recap(facts, con):
+# facts in, paragraph out. Since 2026-12-12.3 the writer is Muse
+# (Meta Model API) when MODEL_API_KEY is set, with the v1 composition
+# engine as the permanent fallback; LLM text is cached in recap_cache
+# per season+week+window+member against a hash of the story facts, so
+# the 60s poll never re-calls the API and a corrected score refreshes
+# the text. Without a key the paragraph is composed deterministically
+# from current data on each load, exactly as v1. Facts judge the
+# leaderboard as of the window's end, like the ticker headline; the
+# stat strip under the paragraph is live (this week's points so far,
+# the Leg 1 challenge, season rank).
 #
 # The league judged is the member's own standings table (test table
 # for test members — on staging that is everyone, CPU included; the
@@ -1446,7 +1447,12 @@ def _recap_facts(con, member, season, week, pick_week, w, is_final,
     name_form = ("the " + subj[4:]) if subj.startswith("The ") else subj
     return {
         "seed": f"recap-{season}-{week}-{_window_key_str(w['key'])}-{mid}",
-        "season": season, "week": week, "is_final": is_final,
+        # Cache identity for the LLM writer (app/recap.py); stripped
+        # from the prompt, never part of the story. ("season" below
+        # is the season-wrap fact, not the year.)
+        "member_id": mid, "window_key": _window_key_str(w["key"]),
+        "season_year": season,
+        "week": week, "is_final": is_final,
         "is_previous": week != pick_week,
         "window_subj": subj, "window_adv": adv, "window_name": name_form,
         "window_label": lab,
@@ -1513,7 +1519,7 @@ def _recap_card(con, member, season, pick_week, week_total, rank, total,
             "label", "")
         return {
             "label": label,
-            "text": _recap.write_recap(facts),
+            "text": _recap.write_recap(facts, con),
             "strip": {
                 "week_points": week_total,
                 "leg1_short": (challenge_label.replace(
