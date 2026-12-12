@@ -30,7 +30,7 @@ body::before{
     radial-gradient(900px 480px at 50% -80px, rgba(69,194,255,.10), transparent 65%),
     radial-gradient(700px 420px at 85% 110%, rgba(69,194,255,.05), transparent 60%);
 }
-.wrap{width:100%;max-width:1080px;margin:0 auto;padding:0 24px;position:relative;z-index:1}
+.wrap{width:100%;max-width:1080px;margin:0 auto;padding:0 24px;position:relative}
 h1,h2,h3{font-family:'Space Grotesk','Inter',sans-serif}
 h2{font-size:clamp(22px,3.4vw,30px);margin:1.4rem 0 .8rem}
 h3{font-size:1.15rem;margin:1.2rem 0 .6rem}
@@ -38,7 +38,15 @@ a{color:var(--cyan)}
 small{color:var(--muted);font-weight:400}
 
 /* Header */
-header{padding:18px 0;border-bottom:1px solid var(--line);position:relative;z-index:1}
+/* The header is a stacking context (positioned + z-index), so the
+   settings panel's z-index only orders it WITHIN the header. The
+   header itself must sit above the ticker, release banner, main and
+   footer — when all of them shared z-index:1, the later siblings
+   painted over the open panel (2026-12-12.5). 40 keeps the header
+   below the player-card overlay and scoring toasts (z-index:60),
+   which live in main and only reach the root stacking context
+   because main/.wrap no longer create one. */
+header{padding:18px 0;border-bottom:1px solid var(--line);position:relative;z-index:40}
 header .wrap{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--text)}
 .brand img{width:42px;height:42px;border-radius:10px;object-fit:contain;
@@ -97,7 +105,7 @@ nav{align-items:center}
 .release-entry-notes li{margin:3px 0}
 
 /* ---- Release banner ---- */
-.release-banner{background:rgba(245,196,81,.10);border-bottom:1px solid rgba(245,196,81,.35);position:relative;z-index:1}
+.release-banner{background:rgba(245,196,81,.10);border-bottom:1px solid rgba(245,196,81,.35);position:relative}
 .release-banner-inner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:9px;padding-bottom:9px}
 .release-tag{font-size:.68rem;font-weight:700;letter-spacing:.12em;color:var(--gold);background:rgba(245,196,81,.14);padding:3px 8px;border-radius:5px;white-space:nowrap}
 .release-title{font-size:.88rem;font-weight:600;color:var(--text)}
@@ -117,7 +125,7 @@ nav{align-items:center}
 /* ---- Points ticker ---- */
 .ticker{
   background:#0d1524;border-top:1px solid var(--line);border-bottom:1px solid var(--line);
-  overflow:hidden;position:relative;z-index:1;cursor:default;
+  overflow:hidden;position:relative;cursor:default;
   -webkit-user-select:none;user-select:none;
 }
 .ticker-viewport{overflow:hidden}
@@ -379,7 +387,7 @@ nav{align-items:center}
 .move-same{color:var(--muted)}
 
 /* ---- Tables (week view, draft, projections, admin) ---- */
-main{flex:1;position:relative;z-index:1}
+main{flex:1;position:relative}
 main .wrap{padding-top:6px;padding-bottom:40px}
 table{border-collapse:collapse;margin:1rem 0;width:100%;font-size:.95rem}
 th,td{border:1px solid var(--line);padding:.5rem .65rem;text-align:left}
@@ -478,7 +486,7 @@ button:hover{background:#6fd0ff}
 label{color:var(--muted)}
 
 footer{margin-top:auto;padding:24px 0 30px;border-top:1px solid var(--line);
-  color:var(--muted);font-size:.82rem;position:relative;z-index:1}
+  color:var(--muted);font-size:.82rem;position:relative}
 footer .wrap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 footer .disclaimer{opacity:.85}
 a.upcoming{opacity:.75;font-style:italic}

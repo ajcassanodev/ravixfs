@@ -180,6 +180,57 @@ class TestLayout(unittest.TestCase):
         self.assertIn('id="settingsDone"', html)
 
 
+class TestSettingsStacking(unittest.TestCase):
+    """Regression (2026-12-12.5): the open settings panel rendered
+    BEHIND the ticker/status strip/donuts/recap. The header is a
+    stacking context, so the panel's z-index only orders it within
+    the header; when header, ticker, banner, main and footer all
+    shared z-index:1, the later siblings painted over the panel.
+    The header must outrank every content sibling, stay below the
+    player-card overlay / scoring toasts, and main/.wrap must not
+    create stacking contexts that would cap those overlays."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.css = (ROOT / "app" / "static" / "style.css").read_text()
+
+    def _rule(self, selector):
+        import re
+        m = re.search(r"(?m)^" + re.escape(selector) + r"\{([^}]*)\}",
+                      self.css)
+        self.assertIsNotNone(m, f"no rule for {selector}")
+        return m.group(1)
+
+    def _z(self, selector):
+        import re
+        m = re.search(r"z-index:\s*(-?\d+)", self._rule(selector))
+        return int(m.group(1)) if m else None
+
+    def test_header_above_content_below_overlays(self):
+        header_z = self._z("header")
+        self.assertIsNotNone(header_z)
+        self.assertIn("position:relative", self._rule("header"))
+        for sibling in (".ticker", ".release-banner", "main", "footer"):
+            z = self._z(sibling)
+            self.assertTrue(
+                z is None or z < header_z,
+                f"{sibling} z-index {z} would paint over the header "
+                f"(z-index {header_z}) and its settings panel")
+        for overlay in (".pcard-overlay", "#scoring-toasts"):
+            self.assertGreater(self._z(overlay), header_z)
+
+    def test_main_and_wrap_create_no_stacking_context(self):
+        # A z-index here would cap the fixed overlays inside main
+        # below the header, whatever their own z-index says.
+        self.assertIsNone(self._z("main"))
+        self.assertIsNone(self._z(".wrap"))
+
+    def test_panel_positioned_within_header(self):
+        rule = self._rule(".settings-panel")
+        self.assertIn("position:absolute", rule)
+        self.assertIsNotNone(self._z(".settings-panel"))
+
+
 class TestSettingsEndpoints(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

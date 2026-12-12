@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-12",
+  "version": "2026-12-12.5",
+  "title": "Settings menu renders on top again",
+  "notes": [
+   "The new gear menu opened behind the page — the ticker, status strip, donuts and Recap card painted over it, leaving only slivers visible. The header now stacks above the page content, so the settings panel opens fully on top on every signed-in page, phone included. Nothing about the settings themselves changed"
+  ]
+ },
+ {
+  "date": "2026-12-12",
   "version": "2026-12-12.4",
   "title": "Dashboard cleanup — and meet Vix",
   "notes": [
