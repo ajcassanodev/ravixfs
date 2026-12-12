@@ -92,6 +92,40 @@ def _request_pick_token(request: Request):
     return None
 
 
+def _settings_context(request):
+    """Header settings-menu context for signed-in members (2026-12-12.4).
+
+    Pick reminders + auto-picks moved off the dashboard into the
+    baseball-style gear dropdown in base.html, so every signed-in page
+    needs the member's current settings. Unique keys so page contexts
+    that already carry member/token (dashboard, projections, admin)
+    are never clobbered. Never raises — a settings lookup failure
+    just hides the gear.
+    """
+    try:
+        token = _request_pick_token(request)
+        if not token:
+            return {}
+        con = _db.connect()
+        try:
+            m = con.execute(
+                "SELECT * FROM members WHERE pick_token = ?",
+                (token,)).fetchone()
+            if not m or dict(m).get("is_active", 1) == 0:
+                return {}
+            method = ("Vix" if _cpu.get_auto_method(con) == "smart"
+                      else "Random")
+        finally:
+            con.close()
+        return {"settings_member": dict(m), "settings_token": token,
+                "settings_auto_method": method}
+    except Exception:
+        return {}
+
+
+templates.context_processors.append(_settings_context)
+
+
 def _staging_token_member(token: str):
     """Member row for a staging pick token, or None. DB-validated."""
     token = (token or "").strip()
@@ -1305,10 +1339,20 @@ def _recap_facts(con, member, season, week, pick_week, w, is_final,
     totals = {e["name"]: e["points"] for e in entries}
     first = _first_names(totals)
 
+    # Dashboard prose calls CPU Smart "Vix" (Adam, 2026-12-12). The
+    # underlying member name is unchanged everywhere else; only the
+    # recap/Vix facts carry the display name.
+    def display(name):
+        return "Vix" if name == "CPU Smart" else name
+
+    def display_first(name):
+        return "Vix" if name == "CPU Smart" else first(name)
+
     def entry_fact(e):
         if e is None:
             return None
-        return {"name": e["name"], "first": first(e["name"]),
+        return {"name": display(e["name"]),
+                "first": display_first(e["name"]),
                 "points": e["points"], "is_me": e["name"] == mname,
                 "window_gain": w["gains"].get(e["name"], 0.0)}
 
@@ -1322,7 +1366,8 @@ def _recap_facts(con, member, season, week, pick_week, w, is_final,
     before = {n: round(totals[n] - w["gains"].get(n, 0.0), 2)
               for n in totals}
     before_top = max(before.values()) if before else 0.0
-    before_leaders = ([{"name": n, "first": first(n)}
+    before_leaders = ([{"name": display(n),
+                        "first": display_first(n)}
                        for n, v in before.items() if v == before_top]
                       if before_top > 0 else [])
 
@@ -1332,7 +1377,8 @@ def _recap_facts(con, member, season, week, pick_week, w, is_final,
     def player_fact(p):
         return {"name": p["name"], "pts": p["pts"],
                 "phrase": _stat_phrase(p["stats"]),
-                "owners_first": [first(o) for o in sorted(p["owners"])
+                "owners_first": [display_first(o)
+                                 for o in sorted(p["owners"])
                                  if o != mname],
                 "mine": mname in p["owners"]}
 
@@ -1397,7 +1443,7 @@ def _recap_facts(con, member, season, week, pick_week, w, is_final,
                 challenge["kind"],
                 {ev.get("stat_key") or challenge["kind"]: ev["value"]},
                 ev["value"])
-            return {"first": first(ev["member_name"]),
+            return {"first": display_first(ev["member_name"]),
                     "player": ev["player_name"], "desc": desc,
                     "is_me": ev["member_id"] == mid,
                     "hit_phrase": f"{ev['player_name']} "
@@ -1411,7 +1457,7 @@ def _recap_facts(con, member, season, week, pick_week, w, is_final,
                                  _bonus.leg1_events(con, season, week)],
                 "my_banked": banked, "my_hit_player": hit_player}
 
-    # CPU Smart benchmark for the Leg 2 beat (base picks only).
+    # Vix (CPU Smart) benchmark for the Leg 2 beat (base picks only).
     smart = None
     try:
         sid = _vs_cpu.smart_id(con)
@@ -1434,9 +1480,10 @@ def _recap_facts(con, member, season, week, pick_week, w, is_final,
                 season_fact = {
                     "my_rank": i + 1, "my_total": ttotal,
                     "is_leader": i == 0,
-                    "leader_first": first(table[0][1]),
+                    "leader_first": display_first(table[0][1]),
                     "gap": round(table[0][2] - ttotal, 2),
-                    "chaser_first": first(second[1]) if second else None,
+                    "chaser_first": (display_first(second[1])
+                                     if second else None),
                     "lead_margin": (round(ttotal - second[2], 2)
                                     if second else None),
                 }
@@ -1482,8 +1529,86 @@ def _recap_facts(con, member, season, week, pick_week, w, is_final,
     }
 
 
+def _vix_facts(con, member, season, week, w, ordered, is_final,
+               member_lines, recap_facts, vs_cpu):
+    """Facts for Vix's one line under the recap (app/recap.py
+    write_vix). Scores are week totals as of this window's end, so
+    the line is stable across polls and caches like the recap."""
+    totals = {e["name"]: e["points"] for e in w["entries"]}
+    lines = member_lines.get("CPU Smart")
+    if lines is None:
+        # Vix may not be in the member's standings table (production
+        # real table); fetch her lines directly.
+        try:
+            sid = _vs_cpu.smart_id(con)
+        except Exception:
+            sid = None
+        lines = (scoring.member_week_points(con, sid, season, week)[1]
+                 if sid is not None else [])
+    allowed = set()
+    for ow in ordered:
+        allowed.add(ow["key"])
+        if ow["key"] == w["key"]:
+            break
+    vix_points = totals.get("CPU Smart")
+    if vix_points is None:
+        vix_points = 0.0
+        for pid, _pname, _t, _s, pts, _stats in lines:
+            ko = _db.player_kickoff(con, pid, season, week)
+            got = _window_key(ko) if ko else None
+            if got and got[0] in allowed:
+                vix_points = round(vix_points + pts, 2)
+    top = None
+    for pid, pname, _t, _s, pts, stats in lines:
+        if pts <= 0:
+            continue
+        ko = _db.player_kickoff(con, pid, season, week)
+        got = _window_key(ko) if ko else None
+        if got and got[0] == w["key"] and (
+                top is None or pts > top["pts"]):
+            top = {"name": pname, "pts": pts,
+                   "phrase": _stat_phrase(stats)}
+    me = recap_facts.get("me") or {}
+    remaining_names = [n for g in (me.get("remaining") or [])
+                       for n in (g.get("names") or [])]
+    record = None
+    if vs_cpu and vs_cpu.get("opted_in"):
+        wins = losses = 0
+        try:
+            wins_s, losses_s = str(vs_cpu.get("record", "0-0")).split("-")
+            wins, losses = int(wins_s), int(losses_s)
+        except Exception:
+            pass
+        record = {"wins": wins, "losses": losses,
+                  "ties": vs_cpu.get("ties") or 0,
+                  "streak": vs_cpu.get("streak_label"),
+                  "opt_in_week": vs_cpu.get("opt_in_week")}
+    member_points = me.get("week_points") or 0.0
+    return {
+        "seed": f"vix-{season}-{week}-{_window_key_str(w['key'])}"
+                f"-{member['id']}",
+        "member_id": member["id"],
+        "window_key": _window_key_str(w["key"]),
+        "season_year": season, "week": week, "is_final": is_final,
+        "window_name": recap_facts.get("window_name"),
+        "window_label": recap_facts.get("window_label"),
+        "member_first": me.get("first"),
+        "member_week_points": member_points,
+        "vix_week_points": vix_points,
+        "margin": round(vix_points - member_points, 2),
+        "vix_top_player": top,
+        "member_best_window_pick": me.get("my_best_window_pick"),
+        "remaining_names": remaining_names,
+        "leg1": ({"short": (recap_facts.get("leg1") or {}).get("short"),
+                  "my_banked": bool((recap_facts.get("leg1") or {})
+                                    .get("my_banked"))}
+                 if recap_facts.get("leg1") else None),
+        "vs_record": record,
+    }
+
+
 def _recap_card(con, member, season, pick_week, week_total, rank, total,
-                bonus, now=None):
+                bonus, now=None, vs_cpu=None):
     """The dashboard recap card dict {label, text, strip}, or None when
     no window has completed yet. The strip is live current-week data;
     the paragraph is the most recent completed window's story."""
@@ -1517,16 +1642,24 @@ def _recap_card(con, member, season, pick_week, week_total, rank, total,
                  else f"{facts['window_label']} · Week {week}")
         challenge_label = ((bonus or {}).get("challenge") or {}).get(
             "label", "")
+        vix_line = None
+        try:
+            vix_line = _recap.write_vix(
+                _vix_facts(con, member, season, week, active, ordered,
+                           is_final, member_lines, facts, vs_cpu), con)
+        except Exception:
+            vix_line = None
         return {
             "label": label,
             "text": _recap.write_recap(facts, con),
+            "vix_line": vix_line,
+            # Deduped 2026-12-12.4: season rank/points live in the
+            # status strip only; the recap strip keeps week + Leg 1.
             "strip": {
                 "week_points": week_total,
                 "leg1_short": (challenge_label.replace(
                     " by one player", "") or None),
                 "leg1_banked": bool(bonus and bonus["leg1"]["banked"]),
-                "season_rank": rank,
-                "season_total": total,
             },
         }
     return None
@@ -2209,6 +2342,16 @@ def _dashboard_context(con, request):
             "banked": out_st["points"] if out_st else 0.0})
 
     bonus = _bonus.bonus_status(con, mid, season, pick_week)
+    # Vs-CPU record covers closed weeks only (see closed_record_week):
+    # the open week must never be judged on partial scores, even
+    # though the dashboard's live through_week already includes it.
+    # Computed before the recap so Vix's line can nod to the record.
+    vs_cpu = _vs_cpu.member_vs_cpu(
+        con, mid, season,
+        _vs_cpu.closed_record_week(con, season, through_week))
+    if vs_cpu.get("record_line"):
+        vs_cpu = {**vs_cpu, "record_line": vs_cpu["record_line"].replace(
+            "CPU Smart", "Vix")}
     ticker = _ticker_data(
         con, season,
         include_test=_is_staging_host(request.headers.get("host", "")))
@@ -2217,7 +2360,7 @@ def _dashboard_context(con, request):
     # breaks the dashboard — a failed recap just hides the card.
     try:
         recap = _recap_card(con, m, season, pick_week, week_total,
-                            rank, total, bonus)
+                            rank, total, bonus, vs_cpu=vs_cpu)
     except Exception:
         import traceback
         traceback.print_exc()
@@ -2225,10 +2368,12 @@ def _dashboard_context(con, request):
     return {
         "member_name": m["name"], "season": season, "week": pick_week,
         "token": token, "member": m,
-        "auto_method": ("CPU Smart" if _cpu.get_auto_method(con) == "smart"
+        "auto_method": ("Vix" if _cpu.get_auto_method(con) == "smart"
                         else "Random"),
         "week_live": week_live, "rank": rank, "total": total,
-        "leader_name": leader_name, "leader_total": leader_total,
+        "leader_name": ("Vix" if leader_name == "CPU Smart"
+                        else leader_name),
+        "leader_total": leader_total,
         "gap": round(leader_total - (total or 0), 2),
         "season_pie": season_pie, "week_pie": week_pie,
         "week_total": week_total, "picks": picks,
@@ -2239,12 +2384,7 @@ def _dashboard_context(con, request):
         "receipts": receipts,
         "bonus": bonus,
         "recap": recap,
-        # Vs-CPU record covers closed weeks only (see closed_record_week):
-        # the open week must never be judged on partial scores, even
-        # though the dashboard's live through_week already includes it.
-        "vs_cpu": _vs_cpu.member_vs_cpu(
-            con, mid, season,
-            _vs_cpu.closed_record_week(con, season, through_week)),
+        "vs_cpu": vs_cpu,
         "next_lock": next_lock[1] if next_lock else None,
         "ticker": ticker,
     }
@@ -2291,6 +2431,7 @@ def dashboard_json(request: Request):
         "why_changed": ctx["why_changed"],
         "bonus": ctx["bonus"],
         "recap": ctx["recap"],
+        "vs_cpu": ctx["vs_cpu"],
         "next_lock": ctx["next_lock"],
     })
 
@@ -3112,9 +3253,14 @@ def pick_redirect(request: Request):
 
 
 @app.post("/submit/{token}/reminders")
-def save_reminders(token: str, phone: str = Form(""), sms_opt_in: str = Form(""),
-                   email: str = Form(""), email_opt_in: str = Form("")):
-    """Save a member's SMS/email reminder settings from their dashboard."""
+def save_reminders(request: Request, token: str, phone: str = Form(""),
+                   sms_opt_in: str = Form(""), email: str = Form(""),
+                   email_opt_in: str = Form("")):
+    """Save a member's SMS/email reminder settings from the header
+    settings menu. JSON when the menu's fetch asks for it (confirm
+    inside the menu), otherwise a redirect back to the dashboard
+    (plain-form fallback)."""
+    wants_json = "application/json" in request.headers.get("accept", "")
     con = _db.connect()
     m = con.execute("SELECT * FROM members WHERE pick_token = ?", (token,)).fetchone()
     if not m:
@@ -3125,12 +3271,24 @@ def save_reminders(token: str, phone: str = Form(""), sms_opt_in: str = Form("")
     e164 = _sms.normalize_phone(phone) if phone else None
     if opt_in and phone and not e164:
         con.close()
+        if wants_json:
+            return JSONResponse(
+                {"ok": False,
+                 "error": "That phone number doesn't look like a valid "
+                          "US mobile number — reminders not changed."},
+                status_code=400)
         return RedirectResponse(f"/dashboard?reminders=badphone", status_code=303)
     email = (email or "").strip()
     email_opt = 1 if email_opt_in == "1" else 0
     clean_email = _emailer.valid_email(email) if email else None
     if email_opt and email and not clean_email:
         con.close()
+        if wants_json:
+            return JSONResponse(
+                {"ok": False,
+                 "error": "That email address doesn't look valid — "
+                          "reminders not changed."},
+                status_code=400)
         return RedirectResponse(f"/dashboard?reminders=bademail", status_code=303)
     con.execute(
         "UPDATE members SET phone = ?, sms_opt_in = ?, email = ?, email_opt_in = ? WHERE id = ?",
@@ -3138,12 +3296,20 @@ def save_reminders(token: str, phone: str = Form(""), sms_opt_in: str = Form("")
     )
     con.commit()
     con.close()
+    if wants_json:
+        return JSONResponse({"ok": True, "phone": e164 or "",
+                             "sms_opt_in": bool(opt_in),
+                             "email": clean_email or "",
+                             "email_opt_in": bool(email_opt)})
     return RedirectResponse(f"/dashboard?reminders=saved", status_code=303)
 
 
 @app.post("/submit/{token}/autopicks")
-def save_autopicks(token: str, auto_picks: str = Form("")):
-    """Save a member's auto-picks toggle from their dashboard."""
+def save_autopicks(request: Request, token: str,
+                   auto_picks: str = Form("")):
+    """Save a member's auto-picks toggle from the header settings
+    menu. JSON for the menu's fetch, redirect for plain forms."""
+    wants_json = "application/json" in request.headers.get("accept", "")
     con = _db.connect()
     m = con.execute("SELECT * FROM members WHERE pick_token = ?", (token,)).fetchone()
     if not m:
@@ -3157,8 +3323,16 @@ def save_autopicks(token: str, auto_picks: str = Form("")):
         con.commit()
     except Exception:
         con.close()
+        if wants_json:
+            return JSONResponse(
+                {"ok": False,
+                 "error": "Couldn't save that setting — try again."},
+                status_code=500)
         return RedirectResponse("/dashboard?autopicks=error", status_code=303)
     con.close()
+    if wants_json:
+        return JSONResponse({"ok": True,
+                             "auto_picks": auto_picks == "1"})
     return RedirectResponse("/dashboard?autopicks=saved", status_code=303)
 
 

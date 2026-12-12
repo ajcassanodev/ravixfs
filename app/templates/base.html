@@ -25,6 +25,59 @@
       <a href="/projections">Projections</a>
       <a href="/guide">How to Play</a>
       <a href="mailto:help@ravixfs.com">Help</a>
+      {% if settings_member %}
+      {# Settings menu (2026-12-12.4): baseball app's gear + panel.
+         Pick reminders and auto-picks live here now, off the
+         dashboard. Same endpoints; the menu saves by fetch and
+         confirms in place, plain forms still work without JS. #}
+      <div class="settings">
+        <button type="button" class="settings-btn" id="settingsBtn" aria-haspopup="true" aria-expanded="false" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+        <div class="settings-panel" id="settingsPanel" hidden>
+          <div class="settings-title">Settings</div>
+          <form method="post" action="/submit/{{ settings_token }}/reminders" id="settingsRemindersForm">
+            <div class="settings-row">
+              <div>
+                <div class="settings-label">Email pick reminders</div>
+                <div class="settings-desc">Thursday morning email if you haven't made all 5 picks.</div>
+              </div>
+              <button type="button" class="switch{% if settings_member.email_opt_in %} on{% endif %}" role="switch" aria-checked="{% if settings_member.email_opt_in %}true{% else %}false{% endif %}" aria-label="Email pick reminders" data-settings-switch="email_opt_in"><span class="knob"></span></button>
+              <input type="hidden" name="email_opt_in" value="{% if settings_member.email_opt_in %}1{% else %}0{% endif %}">
+            </div>
+            <label class="settings-field">Email address
+              <input name="email" type="email" value="{{ settings_member.email or '' }}" placeholder="you@example.com" autocomplete="email">
+            </label>
+            <div class="settings-row">
+              <div>
+                <div class="settings-label">Text pick reminders</div>
+                <div class="settings-desc">Thursday morning text if you haven't made all 5 picks. Standard message rates apply.</div>
+              </div>
+              <button type="button" class="switch{% if settings_member.sms_opt_in %} on{% endif %}" role="switch" aria-checked="{% if settings_member.sms_opt_in %}true{% else %}false{% endif %}" aria-label="Text pick reminders" data-settings-switch="sms_opt_in"><span class="knob"></span></button>
+              <input type="hidden" name="sms_opt_in" value="{% if settings_member.sms_opt_in %}1{% else %}0{% endif %}">
+            </div>
+            <label class="settings-field">Mobile number
+              <input name="phone" value="{{ settings_member.phone or '' }}" placeholder="(585) 555-0123" autocomplete="tel">
+            </label>
+            <button type="submit" class="settings-fallback">Save reminders</button>
+          </form>
+          <form method="post" action="/submit/{{ settings_token }}/autopicks" id="settingsAutoForm">
+            <div class="settings-row">
+              <div>
+                <div class="settings-label">Auto-pick my lineup</div>
+                <div class="settings-desc">Fills any open slots before each set of games using the commissioner's method (currently <b>{{ settings_auto_method }}</b>). Auto-picks are tagged AUTO and you can change them until kickoff.</div>
+              </div>
+              <button type="button" class="switch{% if settings_member.auto_picks %} on{% endif %}" role="switch" aria-checked="{% if settings_member.auto_picks %}true{% else %}false{% endif %}" aria-label="Auto-pick my lineup" data-settings-switch="auto_picks"><span class="knob"></span></button>
+              <input type="hidden" name="auto_picks" value="{% if settings_member.auto_picks %}1{% else %}0{% endif %}">
+            </div>
+            <button type="submit" class="settings-fallback">Save auto-picks</button>
+          </form>
+          <p class="settings-status" id="settingsStatus" aria-live="polite" hidden></p>
+          <div class="settings-actions">
+            <button type="button" class="settings-save" id="settingsSave">Save</button>
+            <button type="button" class="settings-done" id="settingsDone">Done</button>
+          </div>
+        </div>
+      </div>
+      {% endif %}
     </nav>
   </div>
 </header>
@@ -71,6 +124,119 @@
     <span class="disclaimer">Ravix Fantasy Sports is a recreational club for friendly competition — no gambling.</span>
   </div>
 </footer>
+{% if settings_member %}
+<script>
+(function () {
+  var btn = document.getElementById('settingsBtn');
+  var panel = document.getElementById('settingsPanel');
+  var done = document.getElementById('settingsDone');
+  var saveBtn = document.getElementById('settingsSave');
+  var status = document.getElementById('settingsStatus');
+  var remindersForm = document.getElementById('settingsRemindersForm');
+  var autoForm = document.getElementById('settingsAutoForm');
+  if (!btn || !panel) return;
+  var dirty = false;
+  // JS save replaces the plain-form fallback buttons.
+  panel.querySelectorAll('.settings-fallback').forEach(function (b) { b.hidden = true; });
+  function setStatus(text, isError) {
+    if (!status) return;
+    status.textContent = text || '';
+    status.classList.toggle('err', !!isError);
+    status.hidden = !text;
+  }
+  function open() {
+    panel.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+  }
+  function close() {
+    panel.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+  }
+  btn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (panel.hidden) open(); else close();
+  });
+  document.addEventListener('click', function (e) {
+    if (!panel.hidden && !panel.contains(e.target)) close();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !panel.hidden) close();
+  });
+  panel.querySelectorAll('[data-settings-switch]').forEach(function (sw) {
+    sw.addEventListener('click', function () {
+      var next = !sw.classList.contains('on');
+      sw.classList.toggle('on', next);
+      sw.setAttribute('aria-checked', next ? 'true' : 'false');
+      var input = sw.parentElement.querySelector(
+        'input[name="' + sw.getAttribute('data-settings-switch') + '"]');
+      if (input) input.value = next ? '1' : '0';
+      dirty = true;
+      setStatus('');
+    });
+  });
+  panel.querySelectorAll('input[type="email"], input[name="phone"]').forEach(function (input) {
+    input.addEventListener('input', function () { dirty = true; setStatus(''); });
+  });
+  function postForm(form) {
+    return fetch(form.action, {method: 'POST', body: new FormData(form),
+      headers: {'Accept': 'application/json'}})
+      .then(function (r) {
+        return r.json().catch(function () { return {}; })
+          .then(function (d) { return {ok: r.ok && d.ok !== false, d: d}; });
+      });
+  }
+  function save() {
+    saveBtn.disabled = true;
+    setStatus('Saving…');
+    return postForm(remindersForm).then(function (res) {
+      if (!res.ok) throw new Error((res.d && res.d.error) || 'Could not save reminders.');
+      if (res.d) {
+        var email = remindersForm.querySelector('input[name="email"]');
+        var phone = remindersForm.querySelector('input[name="phone"]');
+        if (email && typeof res.d.email === 'string') email.value = res.d.email;
+        if (phone && typeof res.d.phone === 'string') phone.value = res.d.phone;
+      }
+      return postForm(autoForm);
+    }).then(function (res) {
+      if (!res.ok) throw new Error((res.d && res.d.error) || 'Could not save auto-picks.');
+      dirty = false;
+      setStatus('Settings saved ✓');
+      return true;
+    }).catch(function (err) {
+      setStatus(err.message || 'Could not save settings — try again.', true);
+      return false;
+    }).then(function (ok) {
+      saveBtn.disabled = false;
+      return ok;
+    });
+  }
+  saveBtn.addEventListener('click', save);
+  done.addEventListener('click', function () {
+    if (!dirty) { close(); return; }
+    save().then(function (ok) { if (ok) close(); });
+  });
+  // Plain-form fallback landed back here with ?reminders=/?autopicks=:
+  // reopen the menu so the confirmation shows where the setting lives.
+  try {
+    var params = new URLSearchParams(window.location.search);
+    var reminders = params.get('reminders');
+    var autopicks = params.get('autopicks');
+    if (reminders || autopicks) {
+      open();
+      if (reminders === 'badphone') {
+        setStatus("That phone number doesn't look like a valid US mobile number — reminders not changed.", true);
+      } else if (reminders === 'bademail') {
+        setStatus("That email address doesn't look valid — reminders not changed.", true);
+      } else if (autopicks === 'error') {
+        setStatus("Couldn't save that setting — try again.", true);
+      } else {
+        setStatus('Settings saved ✓');
+      }
+    }
+  } catch (e) {}
+})();
+</script>
+{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -1,6 +1,17 @@
 [
  {
   "date": "2026-12-12",
+  "version": "2026-12-12.4",
+  "title": "Dashboard cleanup — and meet Vix",
+  "notes": [
+   "The dashboard is shorter and reads top-down: a slim status strip with your rank, season points, week and next lock, the season and week donuts side by side, The Recap, then MY PICKS. Scoring detail and League & trend now sit in two closed sections at the bottom — tap to open them",
+   "Pick reminders and auto-picks moved off the dashboard into the gear menu in the header, matching the baseball site. Same settings, same endpoints; saving confirms inside the menu without bouncing you around",
+   "CPU Smart has a name on the dashboard now: Vix. Your record against her lives in the status strip, Leg 2 reads Beat Vix, and she gets one dry line of her own inside The Recap card each window — written from the same grounded league facts, with the built-in writer as fallback if the AI is unreachable",
+   "The bonus block is two compact leg lines instead of a banner plus track cards; the gamble banner still goes full-size when you have a choice to make. Scoring, subs, and pick rows are untouched"
+  ]
+ },
+ {
+  "date": "2026-12-12",
   "version": "2026-12-12.3",
   "title": "The Recap gets a Muse writer",
   "notes": [

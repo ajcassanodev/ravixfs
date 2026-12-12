@@ -51,6 +51,41 @@ nav{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap}
 nav a{color:var(--muted);text-decoration:none;font-weight:500;font-size:.95rem;
   padding:.45rem .75rem;border-radius:8px}
 nav a:hover{color:var(--text);background:rgba(255,255,255,.05)}
+nav{align-items:center}
+
+/* Header settings dropdown (2026-12-12.4) — baseball app's gear
+   button + panel style, football palette. */
+.settings{position:relative;margin-left:8px}
+.settings-btn{background:transparent;color:var(--muted);border:none;border-radius:50%;
+  width:40px;height:40px;min-height:40px;padding:0;margin:0;
+  display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.settings-btn:hover{background:rgba(255,255,255,.05);color:var(--text)}
+.settings-btn svg{width:22px;height:22px}
+.settings-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:50;
+  width:320px;max-width:calc(100vw - 32px);max-height:calc(100vh - 110px);overflow:auto;
+  background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;
+  box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.settings-panel form{margin:0}
+.settings-title{font-size:11px;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--muted);margin-bottom:10px}
+.settings-row{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:8px 0}
+.settings-label{font-size:14px;font-weight:600;color:var(--text)}
+.settings-desc{font-size:12px;color:var(--muted);line-height:1.4;margin-top:2px}
+.settings-field{display:block;font-size:12px;color:var(--muted);margin:2px 0 8px}
+.settings-field input{display:block;width:100%;margin:4px 0 0;font-size:.92rem}
+.settings-panel .switch{flex:none;width:44px;height:24px;min-height:24px;border-radius:999px;
+  border:none;background:rgba(154,167,184,.35);cursor:pointer;position:relative;padding:0;margin:0}
+.settings-panel .switch .knob{position:absolute;top:3px;left:3px;width:18px;height:18px;
+  border-radius:50%;background:var(--text);transition:left .15s}
+.settings-panel .switch.on{background:var(--cyan)}
+.settings-panel .switch.on .knob{left:23px}
+.settings-fallback{margin:6px 0 10px;min-height:38px;padding:7px 14px}
+.settings-status{font-size:.85rem;color:var(--green);margin:10px 0 0}
+.settings-status.err{color:#ff8a8a}
+.settings-actions{display:flex;gap:8px;margin-top:12px}
+.settings-actions button{flex:1;min-height:40px;padding:8px 14px;margin:0}
+.settings-done{background:var(--bg2);color:var(--text);border:1px solid var(--line)}
+.settings-done:hover{background:rgba(255,255,255,.06)}
 
 /* ---- Release notes page ---- */
 .release-entry{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:14px 0}
@@ -182,8 +217,37 @@ nav a:hover{color:var(--text);background:rgba(255,255,255,.05)}
 .dash-pts{font-size:1.3rem;font-weight:700}
 .dash-pts span{font-size:.85rem;color:var(--muted);font-weight:500}
 .dash-gap{font-size:.82rem;color:var(--muted);margin-top:2px}
-.dash-next{margin-left:auto;font-size:.78rem;color:var(--muted);text-align:right}
+.dash-next{font-size:.78rem;color:var(--muted);text-align:right;margin-top:5px}
 .dash-next b{color:var(--text)}
+/* Status strip (2026-12-12.4): dash head + rank card merged. */
+.status-strip{display:flex;justify-content:space-between;align-items:center;gap:14px;
+  padding:11px 16px;margin-bottom:14px;background:var(--card);
+  border:1px solid var(--line);border-radius:12px;flex-wrap:wrap}
+.status-line{font-family:'Space Grotesk',sans-serif;font-size:1.08rem;font-weight:700;
+  font-variant-numeric:tabular-nums}
+.status-line #dash-rank{color:var(--gold)}
+.status-line #dash-vs{color:var(--silver);font-weight:600}
+.status-sub{font-size:.8rem;color:var(--muted);margin-top:2px}
+.status-right{text-align:right;margin-left:auto}
+.strip-optin-form{display:inline;margin:0}
+.strip-optin{background:none;border:none;padding:0;margin:0;min-height:0;
+  color:var(--cyan);font:inherit;font-weight:600;cursor:pointer}
+.strip-optin:hover{background:none;color:var(--text);text-decoration:underline}
+.donut-grid{grid-template-columns:1fr 1fr}
+.vix-line{margin-top:10px;font-size:.92rem;line-height:1.5;color:var(--silver)}
+.vix-tag{display:inline-block;font-style:normal;font-size:.62rem;font-weight:800;
+  letter-spacing:.12em;color:#141414;background:var(--gold);
+  padding:2px 7px;border-radius:5px;vertical-align:2px;margin-right:4px}
+.dash-collapse{background:var(--card);border:1px solid var(--line);border-radius:12px;
+  padding:13px 16px;margin-bottom:14px}
+.dash-collapse summary{cursor:pointer;font-family:'Space Grotesk',sans-serif;
+  font-weight:700;font-size:.98rem;list-style-position:outside}
+.dash-collapse summary::marker{color:var(--gold)}
+.collapse-sub{font-family:'Inter',sans-serif;font-weight:400;font-size:.78rem;
+  color:var(--muted);margin-left:8px}
+.collapse-body{margin-top:14px}
+.collapse-subhead{margin-top:18px}
+.collapse-body .dash-grid{margin-bottom:0}
 .dash-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
 .dash-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
 .dash-grid .dash-card{margin-bottom:0}
@@ -253,7 +317,22 @@ nav a:hover{color:var(--text);background:rgba(255,255,255,.05)}
 .dash-bar.live{background:linear-gradient(180deg,var(--green),rgba(74,222,128,.35))}
 .dash-bw{font-size:.7rem;color:var(--muted)}
 .dash-bv{font-size:.74rem;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
-@media(max-width:640px){.dash-grid{grid-template-columns:1fr}}
+@media(max-width:640px){
+  .dash-grid{grid-template-columns:1fr}
+  /* Donuts stay side by side on mobile (Adam, 2026-12-12). */
+  .donut-grid{grid-template-columns:1fr 1fr;gap:10px}
+  .donut-grid .dash-card{padding:11px 10px}
+  .donut-grid .dash-cardt{font-size:.6rem;letter-spacing:.08em}
+  .donut-grid .dash-donutwrap{flex-direction:column;align-items:center;gap:8px}
+  .donut-grid .dash-legend{min-width:0;width:100%;font-size:.72rem}
+  .status-strip{padding:10px 12px}
+  .status-line{font-size:1rem}
+  .donut-grid .dash-leg{white-space:nowrap;overflow:hidden}
+  /* Gear may sit mid-nav on mobile; anchor the panel to the header
+     wrap instead of the button so it never runs off-screen. */
+  .settings{position:static}
+  .settings-panel{left:16px;right:16px;width:auto;max-width:none}
+}
 
 /* ---- Scoring-event toast popups (picked players only) ---- */
 #scoring-toasts{position:fixed;right:14px;bottom:14px;display:flex;flex-direction:column;gap:8px;z-index:60;width:min(300px,calc(100vw - 28px))}
@@ -479,8 +558,8 @@ a.upcoming{opacity:.75;font-style:italic}
 .bonus-challenge{font-weight:700}
 .bonus-pct{margin-left:auto;font-weight:700;color:var(--gold);font-variant-numeric:tabular-nums}
 .bonus-pct .est{font-size:.72rem;color:var(--muted);font-weight:400}
-.bonus-track{display:flex;gap:10px;margin-top:8px;flex-wrap:wrap}
-.bonus-leg{flex:1;min-width:220px;display:flex;align-items:center;gap:8px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:.88rem}
+.bonus-track{display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.bonus-leg{display:flex;align-items:center;gap:8px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:7px 12px;font-size:.88rem;flex-wrap:wrap}
 .bonus-leg.banked{border-color:var(--gold);background:rgba(245,196,81,.1)}
 .bonus-leg.locked{opacity:.62}
 .bonus-milestone{color:var(--muted)}

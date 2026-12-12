@@ -28,6 +28,11 @@ Two writers sit behind the seam:
 
 Voice: confident sports-wire, Ravix brand. No hype clichés, no
 exclamation marks. Three to five sentences.
+
+The same seam also writes Vix's one line under the recap
+(`write_vix`): Vix is CPU Smart's name/persona (Adam, 2026-12-12) —
+dry, confident, a little smug, never shouting. Same grounding,
+cache (vix_cache), fallback and backoff rules as the recap.
 """
 import hashlib
 import json
@@ -72,6 +77,24 @@ def write_recap(facts: dict, con=None) -> str:
         return compose_recap(facts)
 
 
+def write_vix(facts: dict, con=None) -> str:
+    """Vix's line for the current window: Ember when the key works,
+    the composed voice otherwise. Never raises — the dashboard must
+    render even if the model, key or cache misbehaves."""
+    key = os.environ.get("MODEL_API_KEY", "").strip()
+    if not key or con is None:
+        return compose_vix(facts)
+    try:
+        return _llm_text(facts, con, key, "vix")
+    except Exception as exc:
+        global _backoff_until
+        _backoff_until = time.monotonic() + _BACKOFF_SECONDS
+        log.warning("vix LLM writer failed (%s); composed fallback, "
+                    "backing off %ss", type(exc).__name__,
+                    _BACKOFF_SECONDS)
+        return compose_vix(facts)
+
+
 # ------------------------------------------------------------- LLM writer
 
 _SYSTEM_PROMPT = """\
@@ -80,8 +103,9 @@ defensive-player fantasy game. Members pick five defensive players \
 each week and score fantasy points for tackles, sacks, turnovers and \
 defensive touchdowns. Two bonus mechanics matter: Leg 1 is a weekly \
 single-player challenge (for example, one pick recording 1+ sack); \
-banking Leg 1 unlocks Leg 2, beating the computer opponent CPU \
-Smart's base-five score. Each leg earns a bonus pick the following \
+banking Leg 1 unlocks Leg 2, beating Vix's base-five score. Vix \
+is the computer opponent's name; always call her Vix, \
+never CPU Smart. Each leg earns a bonus pick the following \
 week.
 
 Write one paragraph of three to five sentences recapping the most \
@@ -105,12 +129,48 @@ leader.
 - Leg 1 and Leg 2 status exactly as the facts state. If \
 leg1.my_banked is false, the member has not banked Leg 1. Leg 2 only \
 counts once Leg 1 is banked; if it is not banked, do not present \
-beating CPU Smart as earning anything.
+beating Vix as earning anything.
 - Address the signed-in member as "you". Other members by first \
-name. CPU Smart and CPU Random are computer opponents; name them as \
+name. Vix and CPU Random are computer opponents; name them as \
 such.
 - Picks in me.remaining have not played yet; never write as if they \
-have."""
+have.
+- "smart" is the Leg 2 duel on base picks only: my_base is the \
+member's base-five score, vix_base is Vix's."""
+
+
+_VIX_SYSTEM_PROMPT = """\
+You are Vix, the computer opponent in Ravix Fantasy Sports, a \
+weekly NFL defensive-player fantasy game. Members pick five \
+defensive players each week; you pick five too, and beating your \
+base-five score is Leg 2 of the bonus-picks game. Under the \
+dashboard recap you get one short line, in your own voice, about \
+the current window and your duel with the signed-in member.
+
+Voice: dry, confident, a little smug. Short declarative sentences. \
+Never shout, no exclamation marks, no emojis, no headline, no \
+quotation marks around the line. One or two sentences, at most \
+about 35 words. Address the member as "you" or by first name when \
+it lands. Examples of the register (do not copy them): \
+"Demmings. Interception, 3.1 points, and we're only through \
+Thursday. You brought five tackles to a takeaway fight, Adam." / \
+"Everyone chases sacks. I chase the ball." / "7.3 to 7.2. Enjoy \
+the tenth of a point."
+
+Grounding rules — these are absolute:
+- Use ONLY the names, numbers and facts in the JSON. Never invent \
+NFL game scores, team results, injuries, weather, or any statistic \
+that is not present.
+- Points are fantasy points; show them to one decimal place.
+- member_week_points and vix_week_points are the week totals as of \
+the end of this window; margin is vix minus member. Never claim a \
+lead the numbers do not show; a tie is a tie.
+- remaining_names have not played yet; never write as if they have.
+- vs_record, when present, is the member's win-loss record against \
+you in closed weeks since they opted in. You may nod to it; do not \
+misstate it.
+- Do not mention being an AI, the facts, or JSON. Never call \
+yourself CPU Smart; you are Vix."""
 
 
 def _model() -> str:
@@ -130,6 +190,14 @@ def _prompt_facts(facts: dict) -> dict:
     me.pop("season_rank", None)
     me.pop("season_total", None)
     out["me"] = me
+    smart = out.get("smart")
+    if smart:
+        # Prompt-facing name is Vix; the internal fact key stays
+        # smart_base for the composer/hash seam.
+        smart = dict(smart)
+        if "smart_base" in smart:
+            smart["vix_base"] = smart.pop("smart_base")
+        out["smart"] = smart
     return out
 
 
@@ -143,10 +211,27 @@ def _facts_hash(facts: dict, model: str) -> str:
     story = _prompt_facts(facts)
     smart = story.get("smart")
     if smart:
-        diff = (smart.get("my_base") or 0) - (smart.get("smart_base")
-                                              or 0)
+        diff = (smart.get("my_base") or 0) - (
+            smart.get("vix_base", smart.get("smart_base")) or 0)
         story["smart"] = {"lead": (diff > 0) - (diff < 0)}
     blob = json.dumps({"model": model, "facts": story},
+                      sort_keys=True, separators=(",", ":"),
+                      default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _vix_prompt_facts(facts: dict) -> dict:
+    """Story facts for Vix's line: identity/seed fields stay out.
+    The scores are as of the window's end, so they are stable across
+    polls and belong in both the prompt and the hash."""
+    return {k: v for k, v in facts.items()
+            if k not in ("seed", "member_id", "window_key",
+                         "season_year")}
+
+
+def _vix_facts_hash(facts: dict, model: str) -> str:
+    blob = json.dumps({"kind": "vix", "model": model,
+                       "facts": _vix_prompt_facts(facts)},
                       sort_keys=True, separators=(",", ":"),
                       default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
@@ -155,6 +240,14 @@ def _facts_hash(facts: dict, model: str) -> str:
 def ensure_tables(con) -> None:
     con.execute(
         "CREATE TABLE IF NOT EXISTS recap_cache ("
+        "season INTEGER NOT NULL, week INTEGER NOT NULL, "
+        "window_key TEXT NOT NULL, member_id INTEGER NOT NULL, "
+        "facts_hash TEXT NOT NULL, model TEXT NOT NULL, "
+        "text TEXT NOT NULL, created_at TEXT NOT NULL, "
+        "PRIMARY KEY (season, week, window_key, member_id))"
+    )
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS vix_cache ("
         "season INTEGER NOT NULL, week INTEGER NOT NULL, "
         "window_key TEXT NOT NULL, member_id INTEGER NOT NULL, "
         "facts_hash TEXT NOT NULL, model TEXT NOT NULL, "
@@ -171,28 +264,38 @@ def ensure_tables(con) -> None:
 
 
 def _llm_recap(facts: dict, con, key: str) -> str:
+    return _llm_text(facts, con, key, "recap")
+
+
+def _llm_text(facts: dict, con, key: str, kind: str) -> str:
+    """Cached Ember text for kind='recap'|'vix'. Composed fallback
+    when there is no cache identity or during backoff; raises on API
+    failure so the caller can back off and compose."""
+    compose = compose_vix if kind == "vix" else compose_recap
+    table = "vix_cache" if kind == "vix" else "recap_cache"
     season, week = facts.get("season_year"), facts.get("week")
     window_key, member_id = facts.get("window_key"), facts.get(
         "member_id")
     if season is None or week is None or not window_key \
             or member_id is None:
         # No cache identity — never call the API uncached.
-        return compose_recap(facts)
+        return compose(facts)
     ensure_tables(con)
     model = _model()
-    fhash = _facts_hash(facts, model)
+    fhash = (_vix_facts_hash(facts, model) if kind == "vix"
+             else _facts_hash(facts, model))
     row = con.execute(
-        "SELECT text, facts_hash FROM recap_cache WHERE season = ? "
+        f"SELECT text, facts_hash FROM {table} WHERE season = ? "
         "AND week = ? AND window_key = ? AND member_id = ?",
         (season, week, window_key, member_id)).fetchone()
     if row and row["facts_hash"] == fhash and row["text"]:
         return row["text"]
     if time.monotonic() < _backoff_until:
-        return compose_recap(facts)
-    text, usage = _call_api(key, model, facts)
+        return compose(facts)
+    text, usage = _call_api(key, model, facts, kind)
     now = datetime.now(timezone.utc)
     con.execute(
-        "INSERT INTO recap_cache (season, week, window_key, member_id,"
+        f"INSERT INTO {table} (season, week, window_key, member_id,"
         " facts_hash, model, text, created_at) VALUES (?,?,?,?,?,?,?,?)"
         " ON CONFLICT (season, week, window_key, member_id) DO UPDATE"
         " SET facts_hash = excluded.facts_hash, model = excluded.model,"
@@ -213,19 +316,25 @@ def _llm_recap(facts: dict, con, key: str) -> str:
     return text
 
 
-def _call_api(key: str, model: str, facts: dict):
-    """One Chat Completions call. Returns (paragraph, usage dict).
+def _call_api(key: str, model: str, facts: dict, kind: str = "recap"):
+    """One Chat Completions call. Returns (text, usage dict).
     Raises on any HTTP, timeout, or malformed-response failure."""
+    if kind == "vix":
+        system, prompt_facts = _VIX_SYSTEM_PROMPT, _vix_prompt_facts(facts)
+        max_tokens = 120
+    else:
+        system, prompt_facts = _SYSTEM_PROMPT, _prompt_facts(facts)
+        max_tokens = 300
     payload = {
         "model": model,
         "messages": [
-            {"role": "system", "content": _SYSTEM_PROMPT},
+            {"role": "system", "content": system},
             {"role": "user",
              "content": "Facts:\n" + json.dumps(
-                 _prompt_facts(facts), indent=1, sort_keys=True,
+                 prompt_facts, indent=1, sort_keys=True,
                  default=str)},
         ],
-        "max_tokens": 300,
+        "max_tokens": max_tokens,
         "temperature": 0.7,
     }
     req = urllib.request.Request(
@@ -240,7 +349,8 @@ def _call_api(key: str, model: str, facts: dict):
     choices = data.get("choices") or []
     content = ((choices[0].get("message") or {}).get("content")
                if choices else None)
-    text = _clean_paragraph(content)
+    text = (_clean_line(content) if kind == "vix"
+            else _clean_paragraph(content))
     if not text:
         raise ValueError("empty or unusable model response")
     return text, data.get("usage") or {}
@@ -255,7 +365,23 @@ def _clean_paragraph(content) -> str:
         text = text[1:-1].strip()
     # Voice rule: no exclamation marks, even if the model slips.
     text = text.replace("!", ".").replace("..", ".")
+    # Dashboard prose says Vix, even if the model slips.
+    text = text.replace("CPU Smart", "Vix")
     if not 40 <= len(text) <= 1500:
+        return ""
+    return text
+
+
+def _clean_line(content) -> str:
+    """Model text -> Vix's one line, or '' if unusable."""
+    if not isinstance(content, str):
+        return ""
+    text = " ".join(content.split())
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        text = text[1:-1].strip()
+    text = text.replace("!", ".").replace("..", ".")
+    text = text.replace("CPU Smart", "Vix")
+    if not 15 <= len(text) <= 360:
         return ""
     return text
 
@@ -495,7 +621,7 @@ def _leg1_beat(facts, rng):
 
 
 def _smart_beat(facts, rng):
-    """Leg 2 vs CPU Smart, only once the member's Leg 1 is banked
+    """Leg 2 vs Vix, only once the member's Leg 1 is banked
     (the gate: no Leg 1, beating Smart pays nothing)."""
     leg1 = facts.get("leg1")
     smart = facts.get("smart")
@@ -506,26 +632,26 @@ def _smart_beat(facts, rng):
         if mine > theirs:
             return rng.choice([
                 f"Leg 2 goes your way — your base five {_pts(mine)} to "
-                f"CPU Smart's {_pts(theirs)}.",
-                f"You beat CPU Smart on base picks, {_pts(mine)} to "
+                f"Vix's {_pts(theirs)}.",
+                f"You beat Vix on base picks, {_pts(mine)} to "
                 f"{_pts(theirs)}, so Leg 2 pays.",
             ])
         if mine == theirs:
-            return (f"Leg 2 ends level with CPU Smart at {_pts(mine)} — "
+            return (f"Leg 2 ends level with Vix at {_pts(mine)} — "
                     f"a tie pays nothing.")
         return rng.choice([
-            f"Leg 2 slips away: CPU Smart's base five {_pts(theirs)} to "
+            f"Leg 2 slips away: Vix's base five {_pts(theirs)} to "
             f"your {_pts(mine)}.",
-            f"CPU Smart takes Leg 2, {_pts(theirs)} to {_pts(mine)} on "
+            f"Vix takes Leg 2, {_pts(theirs)} to {_pts(mine)} on "
             f"base picks.",
         ])
     if mine > theirs:
-        return (f"Leg 2 is live — your base five lead CPU Smart "
+        return (f"Leg 2 is live — your base five lead Vix "
                 f"{_pts(mine)} to {_pts(theirs)}.")
     if mine == theirs:
-        return (f"Leg 2 is level with CPU Smart at {_pts(mine)} on "
+        return (f"Leg 2 is level with Vix at {_pts(mine)} on "
                 f"base picks.")
-    return (f"Leg 2 needs a comeback — CPU Smart leads your base five "
+    return (f"Leg 2 needs a comeback — Vix leads your base five "
             f"{_pts(theirs)} to {_pts(mine)}.")
 
 
@@ -751,3 +877,166 @@ def compose_recap(facts: dict) -> str:
     else:
         sentences = _window_sentences(facts, rng)
     return " ".join(sentences)
+
+
+# ------------------------------------------------------------- Vix's line
+
+def _last_name(name) -> str:
+    parts = (name or "").split()
+    return parts[-1] if parts else ""
+
+
+def _phrase_title(phrase) -> str:
+    """'an interception' -> 'Interception'; 'five tackles' -> 'Five
+    tackles' — for opening a Vix sentence with the stat line."""
+    text = (phrase or "").strip()
+    for article in ("an ", "a "):
+        if text.lower().startswith(article):
+            text = text[len(article):]
+            break
+    return text[:1].upper() + text[1:] if text else ""
+
+
+def _record_text(record) -> str:
+    if not record:
+        return ""
+    text = f"{record.get('wins', 0)}–{record.get('losses', 0)}"
+    if record.get("ties"):
+        text += f"–{record['ties']}"
+    return text
+
+
+def compose_vix(facts: dict) -> str:
+    """Vix's composed line: dry, confident, a little smug, grounded
+    in the same facts the Ember prompt gets. Deterministic per
+    facts['seed']; seeded variety across windows/members."""
+    rng = random.Random(facts.get("seed") or "vix")
+    mine = float(facts.get("member_week_points") or 0)
+    theirs = float(facts.get("vix_week_points") or 0)
+    margin = round(theirs - mine, 1)
+    top = facts.get("vix_top_player") or None
+    best = facts.get("member_best_window_pick") or None
+    remaining = [n for n in (facts.get("remaining_names") or []) if n]
+    first = facts.get("member_first") or ""
+    window = facts.get("window_name") or "this window"
+    is_final = bool(facts.get("is_final"))
+    record = facts.get("vs_record") or None
+    score = f"{_pts(theirs)} to {_pts(mine)}"
+    score_rev = f"{_pts(mine)} to {_pts(theirs)}"
+
+    # Final week: the duel is settled, say so plainly.
+    if is_final:
+        if margin > 0:
+            options = [
+                (f"{score}. The week is mine, {first}." if first
+                 else f"{score}. The week is mine."),
+                f"Final: {score}. Bring a better five next week.",
+            ]
+            if top:
+                options.append(
+                    f"{_last_name(top['name'])} settled it — "
+                    f"{top['phrase']}, {_pts(top['pts'])} points. "
+                    f"{score}, final.")
+            return rng.choice(options)
+        if margin < 0:
+            if abs(margin) <= 0.2:
+                return rng.choice([
+                    f"{score_rev}. Enjoy the tenth of a point.",
+                    f"{score_rev}, final. A tenth is a tenth. "
+                    f"Enjoy it.",
+                ])
+            options = [
+                f"You take this one, {score_rev}. Enjoy the margin.",
+                f"{score_rev}, final. Noted. I have already circled "
+                f"next week.",
+            ]
+            if record and record.get("wins", 0) > record.get(
+                    "losses", 0):
+                options.append(
+                    f"{score_rev}. That makes it "
+                    f"{_record_text(record)} your way. A temporary "
+                    f"arrangement.")
+            return rng.choice(options)
+        return rng.choice([
+            f"Level at {_pts(mine)}, final. I dislike sharing.",
+            f"{score}, final. Neither of us blinked.",
+        ])
+
+    # Live week, Vix ahead: lead with her player when she has one.
+    if margin > 0:
+        options = []
+        if top:
+            last = _last_name(top["name"])
+            options.append(
+                f"{last}. {_phrase_title(top['phrase'])}, "
+                f"{_pts(top['pts'])} points, and we're only through "
+                f"{window}.")
+            phrase_low = (top.get("phrase") or "").lower()
+            turnover = any(word in phrase_low for word in (
+                "interception", "fumble", "pick-six", "scoop"))
+            if turnover and best and best.get("phrase"):
+                options.append(
+                    f"{last}. {_phrase_title(top['phrase'])}, "
+                    f"{_pts(top['pts'])} points, and we're only "
+                    f"through {window}. You brought {best['phrase']} "
+                    f"to a takeaway fight"
+                    + (f", {first}." if first else "."))
+            options.append(
+                f"{top['name']} did the work: {top['phrase']}, "
+                f"{_pts(top['pts'])} points. I lead you {score}.")
+            if turnover:
+                options.append(
+                    f"Everyone chases sacks. I chase the ball. "
+                    f"{last} gave me {_pts(top['pts'])}.")
+        options.append(
+            f"I lead you {score} through {window}. "
+            + (f"{_join(remaining)} "
+               f"{'carries' if len(remaining) == 1 else 'carry'} "
+               f"your reply."
+               if remaining else "Your five have had their say."))
+        if record and record.get("losses", 0) > record.get("wins", 0):
+            options.append(
+                f"{score} my way, and {_record_text(record)} your "
+                f"way on the record. I intend to keep the useful "
+                f"side of it.")
+        return rng.choice(options)
+
+    # Live week, member ahead: concede nothing more than the numbers.
+    if margin < 0:
+        options = [
+            f"You're ahead {score_rev} through {window}. "
+            f"Enjoy the view.",
+            f"{score_rev} your way, for now. I have seen this "
+            f"film before.",
+        ]
+        if remaining:
+            options.append(
+                f"{score_rev} your way. {_join(remaining)} still "
+                f"{'has' if len(remaining) == 1 else 'have'} to "
+                f"finish the job.")
+        if top:
+            options.append(
+                f"{_last_name(top['name'])} gave me "
+                f"{_pts(top['pts'])}. You are still ahead "
+                f"{score_rev}. For now.")
+        if record and record.get("wins", 0) > record.get("losses", 0):
+            options.append(
+                f"You lead the week {score_rev} and the record "
+                f"{_record_text(record)}. A temporary arrangement.")
+        return rng.choice(options)
+
+    # Level.
+    options = [
+        f"Level at {_pts(mine)} through {window}. I dislike sharing.",
+        f"{score}, dead level. Someone blinks next window.",
+    ]
+    if remaining:
+        options.append(
+            f"Level at {_pts(mine)}. {_join(remaining)} "
+            f"{'decides' if len(remaining) == 1 else 'decide'} "
+            f"whether you keep up.")
+    if top and mine == 0 and theirs == 0:
+        options.append(
+            f"Quiet window. Neither of us found much. "
+            f"{_pts(mine)} apiece.")
+    return rng.choice(options)

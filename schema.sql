@@ -356,6 +356,20 @@ CREATE TABLE IF NOT EXISTS recap_cache (
   PRIMARY KEY (season, week, window_key, member_id)
 );
 
+-- Vix's line (2026-12-12.4): same cache shape as recap_cache, one
+-- row per season+week+window+member. See app/recap.py write_vix.
+CREATE TABLE IF NOT EXISTS vix_cache (
+  season       INTEGER NOT NULL,
+  week         INTEGER NOT NULL,
+  window_key   TEXT NOT NULL,
+  member_id    INTEGER NOT NULL,
+  facts_hash   TEXT NOT NULL,
+  model        TEXT NOT NULL,
+  text         TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  PRIMARY KEY (season, week, window_key, member_id)
+);
+
 -- Recap API usage by month (calls + tokens), mirroring tank01_usage.
 CREATE TABLE IF NOT EXISTS recap_usage (
   month             TEXT NOT NULL PRIMARY KEY,

@@ -423,9 +423,9 @@ class TestDashboardRender(unittest.TestCase):
     def test_card_renders_above_my_picks(self):
         recap = {"label": "Thursday night · Week 14",
                  "text": "Elijah Ponder topped a low-scoring window.",
+                 "vix_line": "Quiet window. I dislike sharing.",
                  "strip": {"week_points": 0.5, "leg1_short": "1+ sack",
-                           "leg1_banked": False, "season_rank": 1,
-                           "season_total": 100.6}}
+                           "leg1_banked": False}}
         html = _main.templates.get_template("dashboard.html").render(
             self._ctx(recap))
         self.assertIn("THE RECAP", html)
@@ -433,7 +433,12 @@ class TestDashboardRender(unittest.TestCase):
         self.assertIn("Elijah Ponder topped", html)
         self.assertIn("Your week so far <b>0.5</b>", html)
         self.assertIn("Leg 1 · <b>1+ sack</b>", html)
-        self.assertIn("#1 · 100.6", html)
+        # Season rank/points live in the status strip only (2026-12-12.4),
+        # not duplicated in the recap strip.
+        self.assertIn('id="dash-rank">#1</span>', html)
+        self.assertIn('id="dash-totalv" data-v="100.6">100.6</span> pts',
+                      html)
+        self.assertIn("VIX</span>", html)
         self.assertLess(html.index("THE RECAP"),
                         html.index("MY PICKS — WEEK 14"))
         self.assertIn('id="recap-card"', html)
