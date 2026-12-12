@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-12",
+  "version": "2026-12-12.9",
+  "title": "Telegram test message actually sends now",
+  "notes": [
+   "Send test message (and Disconnect, and saving Telegram settings) failed with 'Telegram action failed' even though connecting worked. The settings menu was building its request address from a form property that the Telegram buttons themselves shadow, so the request went to a nonsense address and 404'd. The menu now reads the address the safe way, and the same fix covers the reminders and auto-picks saves"
+  ]
+ },
+ {
+  "date": "2026-12-12",
   "version": "2026-12-12.8",
   "title": "Telegram connects in about a minute",
   "notes": [

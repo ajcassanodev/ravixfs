@@ -8,6 +8,7 @@ without a bot username. Run with:
 """
 import json
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -274,6 +275,29 @@ class TestSettingsSection(unittest.TestCase):
         self.assertIn('name="telegram_opt_in" value="1"', html)
         self.assertIn("Send test message", html)
         self.assertIn("Disconnect", html)
+
+    def test_settings_js_fetch_urls_use_getattribute(self):
+        # Regression (2026-12-12.9): the Telegram form's buttons are
+        # named "action", which shadows the form's action property
+        # (returns a RadioNodeList). Fetch URLs must come from
+        # getAttribute('action') or they POST to
+        # "/[object RadioNodeList]".
+        html = self._render(
+            settings_telegram_username="Prime5AlertsBot",
+            settings_telegram_connected=True,
+            settings_telegram_opt_in=True)
+        self.assertIn("fetch(form.getAttribute('action')", html)
+        self.assertIn("fetch(telegramForm.getAttribute('action')", html)
+        # The forms themselves post to their real endpoints.
+        self.assertIn('action="/submit/tok1/reminders"', html)
+        self.assertIn('action="/submit/tok1/telegram"', html)
+        self.assertIn('action="/submit/tok1/autopicks"', html)
+        # No template anywhere derives a fetch URL from the bare
+        # action property.
+        bare = re.compile(r"fetch\(\s*[A-Za-z_$][\w$]*\.action\b")
+        for tpl in (ROOT / "app" / "templates").glob("*.html"):
+            self.assertIsNone(bare.search(tpl.read_text()),
+                              f"bare form action fetch in {tpl.name}")
 
 
 class TestEndpoints(TelegramBase):
