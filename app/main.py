@@ -20,6 +20,7 @@ from . import matchup
 from . import cpu_picks as _cpu
 from . import audit as _audit
 from . import bonus as _bonus
+from . import recap as _recap
 from . import vs_cpu as _vs_cpu
 from shared import identity as _identity
 
@@ -1151,6 +1152,380 @@ def _ensure_news_posts(con, season: int, week: int, entries, member_lines):
     return existing, active_id, ordered
 
 
+# ---- The Recap card ---------------------------------------------------
+# One paragraph of sports-wire prose on the dashboard, between the
+# ticker and MY PICKS, rewritten at each kickoff-window close (the
+# final window's close makes it the full week recap). Before any
+# window closes in the pick week it shows the most recent completed
+# recap — normally the previous week's final, labeled as such — and
+# hides entirely when nothing has completed yet (Week 1 pre-Thursday).
+#
+# The writer lives in app/recap.py behind write_recap(facts): facts in,
+# paragraph out, so an LLM writer can replace the v1 composition
+# engine later without touching storage or surfaces. There is no
+# storage: the paragraph is composed deterministically from current
+# data on each dashboard load (seeded per season+week+window+member,
+# so it never flickers on the 60s poll), which also means a corrected
+# score refreshes the text on the next load — no stale persisted copy
+# to amend. Facts judge the leaderboard as of the window's end, like
+# the ticker headline; the stat strip under the paragraph is live
+# (this week's points so far, the Leg 1 challenge, season rank).
+#
+# The league judged is the member's own standings table (test table
+# for test members — on staging that is everyone, CPU included; the
+# real table in production), so the prose always agrees with the rank
+# the dashboard shows. CPU members never sign in, so they never see a
+# card. All scoring facts are stint-aware counted points, the same
+# rule as every other scoring surface.
+
+def _window_prose(key):
+    """(subject, adverbial, short label) prose forms for a window key:
+    ('Thursday night', 'Thursday night', 'Thursday night') or
+    ('The Sunday early window', 'in the Sunday early window',
+    'Sunday 1 PM')."""
+    day, part = key
+    wd = day.weekday()  # Mon=0 .. Sun=6
+    if wd == 6:
+        return {"early": ("The Sunday early window",
+                          "in the Sunday early window", "Sunday 1 PM"),
+                "late": ("The Sunday late window",
+                         "in the Sunday late window", "Sunday 4 PM"),
+                "night": ("Sunday night", "Sunday night",
+                          "Sunday night")}[part]
+    if wd == 0:
+        if part == "night":
+            return ("Monday night", "Monday night", "Monday night")
+        return ("Monday", "on Monday", "Monday")
+    if wd == 3:
+        if part == "night":
+            return ("Thursday night", "Thursday night", "Thursday night")
+        return ("Thursday", "on Thursday", "Thursday")
+    if wd == 5:
+        return {"early": ("Saturday's early window",
+                          "in Saturday's early window", "Saturday early"),
+                "late": ("Saturday's late window",
+                         "in Saturday's late window", "Saturday late"),
+                "night": ("Saturday night", "Saturday night",
+                          "Saturday night")}[part]
+    if wd == 4:
+        if part == "night":
+            return ("Friday night", "Friday night", "Friday night")
+        return ("Friday", "on Friday", "Friday")
+    name = day.strftime("%A")
+    if part == "night":
+        return (f"{name} night", f"{name} night", f"{name} night")
+    return (name, f"on {name}", name)
+
+
+_NUM_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
+              6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}
+
+
+def _stat_phrase(stats) -> str:
+    """Prose stat line for a counted stint: 'a sack and five tackles',
+    'an interception', '2 sacks and 11 tackles'. Same stat order as
+    _headline_desc; tackles spelled out to ten, and only named when
+    they are the story (no big play, or four-plus of them)."""
+    stats = stats or {}
+
+    def g(k):
+        try:
+            return float(stats.get(k) or 0)
+        except Exception:
+            return 0.0
+
+    parts = []
+    if g("interceptions") >= 1 and g("def_tds") >= 1:
+        parts.append("a pick-six")
+    elif g("fumble_recoveries") >= 1 and g("def_tds") >= 1:
+        parts.append("a scoop-and-score")
+    elif g("def_tds") >= 1:
+        parts.append("a defensive touchdown")
+    if g("interceptions") >= 1 and "a pick-six" not in parts:
+        n = g("interceptions")
+        parts.append("an interception" if n == 1
+                     else f"{n:g} interceptions")
+    if g("safeties") >= 1:
+        n = g("safeties")
+        parts.append("a safety" if n == 1 else f"{n:g} safeties")
+    if g("sacks") >= 0.5:
+        n = g("sacks")
+        parts.append("a sack" if n == 1 else
+                     "half a sack" if n == 0.5 else f"{n:g} sacks")
+    if g("forced_fumbles") >= 1:
+        n = g("forced_fumbles")
+        parts.append("a forced fumble" if n == 1
+                     else f"{n:g} forced fumbles")
+    if g("fumble_recoveries") >= 1 and "a scoop-and-score" not in parts:
+        n = g("fumble_recoveries")
+        parts.append("a fumble recovery" if n == 1
+                     else f"{n:g} fumble recoveries")
+    tackles = g("tackles")
+    if tackles >= 1 and (not parts or tackles >= 4):
+        n = int(tackles)
+        word = _NUM_WORDS.get(n, str(n))
+        parts.append(f"{word} tackle" if n == 1 else f"{word} tackles")
+    if not parts:
+        return "a scoreless line"
+    if len(parts) == 1:
+        return parts[0]
+    return ", ".join(parts[:-1]) + f" and {parts[-1]}"
+
+
+def _hit_past_verb(kind, desc) -> str:
+    """Past-tense Leg 1 hit tail: 'recorded a sack', 'hit 5 tackles'."""
+    if kind in ("sacks", "pass_defended"):
+        return f"recorded {desc}"
+    if kind == "turnover_play":
+        return f"came up with {desc}"
+    return f"hit {desc}"
+
+
+def _recap_active_window(ordered, now):
+    """Latest closed window with points in it, or the final window
+    once closed even with none — _active_window with an injectable
+    clock, so window selection is testable."""
+    active = None
+    for w in ordered:
+        if now >= w["close"] and (
+                w is ordered[-1]
+                or any(v > 0 for v in w["gains"].values())):
+            active = w
+    return active
+
+
+def _recap_facts(con, member, season, week, pick_week, w, is_final,
+                 member_lines, rank, total, now):
+    """The facts dict for app/recap.py's writer. Plain JSON-able data;
+    every number the paragraph may use is in here, judged as of the
+    window's end (remaining picks and Leg 1 status are current)."""
+    mid, mname = member["id"], member["name"]
+    entries = w["entries"]
+    totals = {e["name"]: e["points"] for e in entries}
+    first = _first_names(totals)
+
+    def entry_fact(e):
+        if e is None:
+            return None
+        return {"name": e["name"], "first": first(e["name"]),
+                "points": e["points"], "is_me": e["name"] == mname,
+                "window_gain": w["gains"].get(e["name"], 0.0)}
+
+    leader = entries[0] if entries else None
+    runner = entries[1] if len(entries) > 1 else None
+    top_score = leader["points"] if leader else 0.0
+    tied = ([entry_fact(e) for e in entries if e["points"] == top_score]
+            if top_score > 0 else [])
+    if len(tied) < 2:
+        tied = []
+    before = {n: round(totals[n] - w["gains"].get(n, 0.0), 2)
+              for n in totals}
+    before_top = max(before.values()) if before else 0.0
+    before_leaders = ([{"name": n, "first": first(n)}
+                       for n, v in before.items() if v == before_top]
+                      if before_top > 0 else [])
+
+    players = sorted((p for p in w["players"].values() if p["pts"] > 0),
+                     key=lambda d: (-d["pts"], d["name"]))
+
+    def player_fact(p):
+        return {"name": p["name"], "pts": p["pts"],
+                "phrase": _stat_phrase(p["stats"]),
+                "owners_first": [first(o) for o in sorted(p["owners"])
+                                 if o != mname],
+                "mine": mname in p["owners"]}
+
+    # The member's own counted lines this week / in this window.
+    my_lines = member_lines.get(mname, [])
+    my_window, had_window_pick = [], False
+    for pid, pname, _team, _src, pts, stats in my_lines:
+        ko = _db.player_kickoff(con, pid, season, week)
+        got = _window_key(ko) if ko else None
+        if got and got[0] == w["key"]:
+            had_window_pick = True
+            if pts > 0:
+                my_window.append({"name": pname, "pts": pts,
+                                  "phrase": _stat_phrase(stats)})
+    my_window.sort(key=lambda d: -d["pts"])
+    my_best_week = None
+    scored = [(pts, pname, stats)
+              for _pid, pname, _t, _s, pts, stats in my_lines if pts > 0]
+    if scored:
+        pts, pname, stats = max(scored, key=lambda t: t[0])
+        my_best_week = {"name": pname, "pts": pts,
+                        "phrase": _stat_phrase(stats)}
+    my_week_points = totals.get(mname, 0.0)
+    my_rank = 1 + sum(1 for e in entries if e["points"] > my_week_points)
+    my_tied = (my_week_points > 0 and sum(
+        1 for e in entries if e["points"] == my_week_points) > 1)
+
+    # Picks still to play (live weeks only; a final has none left).
+    remaining, remaining_base, remaining_bonus = [], [], []
+    if not is_final and week == pick_week:
+        try:
+            bonus_map = _bonus.stint_bonus_map(con, mid, season, week)
+        except Exception:
+            bonus_map = {}
+        groups = {}
+        for st in scoring.member_week_stints(con, mid, season, week):
+            if not st["active"]:
+                continue
+            ko = _db.player_kickoff(con, st["player_id"], season, week)
+            got = _window_key(ko) if ko else None
+            if not got or got[1] <= now:
+                continue
+            _subj, _adv, lab = _window_prose(got[0])
+            groups.setdefault((got[1], lab), []).append(st["name"])
+            (remaining_bonus if bonus_map.get(st["player_id"])
+             else remaining_base).append(st["name"])
+        remaining = [{"when": lab, "names": names}
+                     for (_ko, lab), names in sorted(groups.items())]
+
+    # Leg 1: this window's bankers, the week's bankers, my status.
+    leg1 = None
+    try:
+        challenge = _bonus.challenge_for(con, season, week)
+    except Exception:
+        challenge = None
+    if challenge:
+        banked, hit_player, _val = _bonus.leg1_banked(
+            con, mid, season, week, challenge)
+
+        def banker_fact(ev):
+            desc, _sing = _challenge_hit_desc(
+                challenge["kind"],
+                {ev.get("stat_key") or challenge["kind"]: ev["value"]},
+                ev["value"])
+            return {"first": first(ev["member_name"]),
+                    "player": ev["player_name"], "desc": desc,
+                    "is_me": ev["member_id"] == mid,
+                    "hit_phrase": f"{ev['player_name']} "
+                                  f"{_hit_past_verb(challenge['kind'], desc)}"}
+
+        leg1 = {"label": challenge["label"],
+                "short": challenge["label"].replace(" by one player", ""),
+                "window_bankers": [banker_fact(ev)
+                                   for ev in w.get("leg1") or []],
+                "week_bankers": [banker_fact(ev) for ev in
+                                 _bonus.leg1_events(con, season, week)],
+                "my_banked": banked, "my_hit_player": hit_player}
+
+    # CPU Smart benchmark for the Leg 2 beat (base picks only).
+    smart = None
+    try:
+        sid = _vs_cpu.smart_id(con)
+    except Exception:
+        sid = None
+    if sid is not None and sid != mid:
+        smart = {"my_base": _bonus.member_base_points(con, mid, season, week),
+                 "smart_base": _bonus.member_base_points(con, sid, season, week)}
+
+    # Season wrap for finals: standings through the recap week, so the
+    # paragraph stays true to its moment even when read days later.
+    season_fact = None
+    if is_final:
+        real, test = scoring.standings(con, season, through_week=week)
+        is_test = bool(member["is_test"]) if "is_test" in member.keys() else False
+        table = test if is_test else real
+        for i, (tmid, _tname, ttotal) in enumerate(table):
+            if tmid == mid:
+                second = table[1] if len(table) > 1 else None
+                season_fact = {
+                    "my_rank": i + 1, "my_total": ttotal,
+                    "is_leader": i == 0,
+                    "leader_first": first(table[0][1]),
+                    "gap": round(table[0][2] - ttotal, 2),
+                    "chaser_first": first(second[1]) if second else None,
+                    "lead_margin": (round(ttotal - second[2], 2)
+                                    if second else None),
+                }
+                break
+
+    subj, adv, lab = _window_prose(w["key"])
+    # Object form for "headlined the Sunday early window".
+    name_form = ("the " + subj[4:]) if subj.startswith("The ") else subj
+    return {
+        "seed": f"recap-{season}-{week}-{_window_key_str(w['key'])}-{mid}",
+        "season": season, "week": week, "is_final": is_final,
+        "is_previous": week != pick_week,
+        "window_subj": subj, "window_adv": adv, "window_name": name_form,
+        "window_label": lab,
+        "leader": entry_fact(leader), "runner": entry_fact(runner),
+        "margin": (round(leader["points"] - runner["points"], 2)
+                   if leader and runner else 0.0),
+        "tied": tied, "before_leaders": before_leaders,
+        "top_player": player_fact(players[0]) if players else None,
+        "second_player": player_fact(players[1]) if len(players) > 1 else None,
+        "scorers": sum(1 for v in w["gains"].values() if v > 0),
+        "members": len(entries),
+        "leg1": leg1, "smart": smart, "season": season_fact,
+        "me": {
+            "first": first(mname),
+            "week_points": my_week_points,
+            "window_gain": w["gains"].get(mname, 0.0),
+            "week_rank": my_rank, "tied_rank": my_tied,
+            "pick_count": len(my_lines),
+            "had_window_pick": had_window_pick,
+            "my_best_window_pick": my_window[0] if my_window else None,
+            "my_best_week_pick": my_best_week,
+            "remaining": remaining,
+            "remaining_base_names": remaining_base,
+            "remaining_bonus_names": remaining_bonus,
+            "season_rank": rank, "season_total": total,
+        },
+    }
+
+
+def _recap_card(con, member, season, pick_week, week_total, rank, total,
+                bonus, now=None):
+    """The dashboard recap card dict {label, text, strip}, or None when
+    no window has completed yet. The strip is live current-week data;
+    the paragraph is the most recent completed window's story."""
+    now = now or datetime.now(timezone.utc)
+    mid, mname = member["id"], member["name"]
+    is_test = bool(member["is_test"]) if "is_test" in member.keys() else False
+    members = [(r["id"], r["name"]) for r in con.execute(
+        "SELECT id, name FROM members WHERE COALESCE(is_active, 1) = 1 "
+        "AND COALESCE(is_test, 0) = ? ORDER BY name",
+        (1 if is_test else 0,))]
+    if not any(i == mid for i, _n in members):
+        members.append((mid, mname))
+    for week in (pick_week, pick_week - 1):
+        if week < 1:
+            continue
+        entries, member_lines = [], {}
+        for i, n in members:
+            pts, lines = scoring.member_week_points(con, i, season, week)
+            entries.append({"name": n, "points": pts})
+            member_lines[n] = lines
+        ordered = _week_windows(con, season, week, entries, member_lines)
+        if not ordered:
+            continue
+        active = _recap_active_window(ordered, now)
+        if active is None:
+            continue
+        is_final = active is ordered[-1]
+        facts = _recap_facts(con, member, season, week, pick_week, active,
+                             is_final, member_lines, rank, total, now)
+        label = (f"Week {week} final" if is_final
+                 else f"{facts['window_label']} · Week {week}")
+        challenge_label = ((bonus or {}).get("challenge") or {}).get(
+            "label", "")
+        return {
+            "label": label,
+            "text": _recap.write_recap(facts),
+            "strip": {
+                "week_points": week_total,
+                "leg1_short": (challenge_label.replace(
+                    " by one player", "") or None),
+                "leg1_banked": bool(bonus and bonus["leg1"]["banked"]),
+                "season_rank": rank,
+                "season_total": total,
+            },
+        }
+    return None
+
+
 def _hit_stat_key(kind, stats):
     """The stat column that cleared the challenge, for the event row.
 
@@ -1827,6 +2202,20 @@ def _dashboard_context(con, request):
             "in_name": irow["name"] if irow else s["in_player_id"],
             "banked": out_st["points"] if out_st else 0.0})
 
+    bonus = _bonus.bonus_status(con, mid, season, pick_week)
+    ticker = _ticker_data(
+        con, season,
+        include_test=_is_staging_host(request.headers.get("host", "")))
+    # The Recap card, composed after the ticker build so Leg 1 banks
+    # observed this request are already recorded for the prose. Never
+    # breaks the dashboard — a failed recap just hides the card.
+    try:
+        recap = _recap_card(con, m, season, pick_week, week_total,
+                            rank, total, bonus)
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        recap = None
     return {
         "member_name": m["name"], "season": season, "week": pick_week,
         "token": token, "member": m,
@@ -1842,7 +2231,8 @@ def _dashboard_context(con, request):
         "summary": _scoring_summary(con, mid, season, pick_week),
         "why_changed": _why_changed(con, mid, season, pick_week),
         "receipts": receipts,
-        "bonus": _bonus.bonus_status(con, mid, season, pick_week),
+        "bonus": bonus,
+        "recap": recap,
         # Vs-CPU record covers closed weeks only (see closed_record_week):
         # the open week must never be judged on partial scores, even
         # though the dashboard's live through_week already includes it.
@@ -1850,9 +2240,7 @@ def _dashboard_context(con, request):
             con, mid, season,
             _vs_cpu.closed_record_week(con, season, through_week)),
         "next_lock": next_lock[1] if next_lock else None,
-        "ticker": _ticker_data(
-            con, season,
-            include_test=_is_staging_host(request.headers.get("host", ""))),
+        "ticker": ticker,
     }
 
 
@@ -1896,6 +2284,7 @@ def dashboard_json(request: Request):
         "summary": ctx["summary"],
         "why_changed": ctx["why_changed"],
         "bonus": ctx["bonus"],
+        "recap": ctx["recap"],
         "next_lock": ctx["next_lock"],
     })
 

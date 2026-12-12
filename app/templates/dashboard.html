@@ -39,6 +39,24 @@
     </div>
   </div>
 
+  <!-- The Recap (2026-12-12): one paragraph per closed kickoff window,
+       between the ticker and MY PICKS. Re-rendered by the 60s poll from
+       /dashboard.json (renderRecap); hidden until a window completes. -->
+  <div class="dash-card recap-card" id="recap-card"{% if not recap %} hidden{% endif %}>
+    {% if recap %}
+    <div class="recap-head">
+      <span class="recap-eyebrow">THE RECAP</span>
+      <span class="recap-when">{{ recap.label }}</span>
+    </div>
+    <p class="recap-text">{{ recap.text }}</p>
+    <div class="recap-strip">
+      <span>Your week so far <b>{{ "%.1f"|format(recap.strip.week_points) }}</b></span>
+      {% if recap.strip.leg1_short %}<span>Leg 1 · <b>{{ recap.strip.leg1_short }}</b>{% if recap.strip.leg1_banked %} · banked ✓{% endif %}</span>{% endif %}
+      <span>Season <b class="gold">#{{ recap.strip.season_rank or "–" }} · {{ "%.1f"|format(recap.strip.season_total or 0) }}</b></span>
+    </div>
+    {% endif %}
+  </div>
+
   <div class="dash-card">
     <div class="dash-cardt">MY PICKS — WEEK {{ week }} <span class="subdashes">{% for i in range(2) %}<span class="subdash{% if i < subs_left %} lit{% endif %}"></span>{% endfor %}<span class="subcount">{% if subs_left %}{{ subs_left }} SUB{% if subs_left > 1 %}S{% endif %} LEFT{% else %}NO SUBS LEFT{% endif %}</span></span> <a href="/projections" class="dash-edit" title="Edit picks on the projections page" aria-label="Edit picks">✎</a> <a href="/history" class="dash-edit" title="Pick history with lock receipts" aria-label="Pick history">History</a></div>
     {% if bonus %}
@@ -404,6 +422,33 @@
     });
   }
 
+  /* The Recap card: re-render from /dashboard.json when the paragraph
+     or the stat strip changes (a window closes, points move). The
+     container always exists; it unhides when the first recap lands. */
+  var recapEl = document.getElementById('recap-card');
+  var lastRecapJson = JSON.stringify({{ recap|tojson }});
+  function renderRecap(r) {
+    if (!recapEl) return;
+    var j = JSON.stringify(r || null);
+    if (j === lastRecapJson) return;
+    lastRecapJson = j;
+    if (!r) { recapEl.hidden = true; recapEl.innerHTML = ''; return; }
+    var s = r.strip || {};
+    var html = '<div class="recap-head"><span class="recap-eyebrow">THE RECAP</span>' +
+      '<span class="recap-when">' + esc(r.label) + '</span></div>' +
+      '<p class="recap-text">' + esc(r.text) + '</p>' +
+      '<div class="recap-strip"><span>Your week so far <b>' +
+      (s.week_points || 0).toFixed(1) + '</b></span>';
+    if (s.leg1_short) {
+      html += '<span>Leg 1 · <b>' + esc(s.leg1_short) + '</b>' +
+        (s.leg1_banked ? ' · banked ✓' : '') + '</span>';
+    }
+    html += '<span>Season <b class="gold">#' + (s.season_rank || '–') +
+      ' · ' + (s.season_total || 0).toFixed(1) + '</b></span></div>';
+    recapEl.innerHTML = html;
+    recapEl.hidden = false;
+  }
+
   /* Live dashboard refresh: poll /dashboard.json every 60s and update the
      numbers in place (gold pulse + count-up on changes, same as the ticker).
      Skips polling while the tab is hidden; reloads once if the week rolls
@@ -545,6 +590,7 @@
     renderTrend(d.trend || [], !!d.week_live);
 
     if (d.bonus) renderBonus(d.bonus);
+    renderRecap(d.recap);
   }
 
   function pollDash() {

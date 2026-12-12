@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-12-12",
+  "version": "2026-12-12.2",
+  "title": "The Recap — a written summary on your dashboard",
+  "notes": [
+   "New card between the ticker and MY PICKS: one paragraph recapping the most recent set of games — who headlined the window, what it did to the week's lead, your Leg 1 status, and whose picks are still to come. It rewrites itself each time a window closes (Thursday night, Sunday 1 PM, Sunday 4 PM, Sunday night, Monday night), and the Monday-night version is the full week recap with the season standings",
+   "Every number in the paragraph comes from the league's actual results — counted, stint-aware points, the same as every other scoring surface. The strip under it is yours: your points so far this week, the Leg 1 challenge, and your season rank. Before a week's first window closes it shows last week's final, labeled as such"
+  ]
+ },
+ {
+  "date": "2026-12-12",
   "version": "2026-12-12.1",
   "title": "Guard against false \"Final\" labels",
   "notes": [
