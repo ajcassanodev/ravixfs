@@ -174,12 +174,14 @@ class TestLayout(unittest.TestCase):
         self.assertIn('action="/submit/tok1/reminders"', html)
         self.assertIn('action="/submit/tok1/autopicks"', html)
         self.assertIn("Email pick reminders", html)
-        self.assertIn("Text pick reminders", html)
+        # SMS rows left the menu in 2026-12-12.7 (Telegram replaced
+        # them; hidden here because no bot username is configured).
+        self.assertNotIn("Text pick reminders", html)
+        self.assertNotIn('id="settingsTelegram"', html)
         self.assertIn("Auto-pick my lineup", html)
         # Saved state reflects: email on, text/auto off.
         self.assertIn('aria-label="Email pick reminders"', html)
         self.assertIn('name="email_opt_in" value="1"', html)
-        self.assertIn('name="sms_opt_in" value="0"', html)
         self.assertIn('name="auto_picks" value="0"', html)
         self.assertIn('value="a@example.com"', html)
         self.assertIn('id="settingsSave"', html)

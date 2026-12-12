@@ -1,6 +1,16 @@
 [
  {
   "date": "2026-12-12",
+  "version": "2026-12-12.7",
+  "title": "Telegram messages replace text reminders",
+  "notes": [
+   "The gear menu's text-reminder rows are now Telegram messages: tap Connect Telegram, hit Start once in Telegram, and Prime5 Alerts can message you privately — no phone number needed. Connected members get a toggle, a test message button, and Disconnect, all inside the menu",
+   "Connected members get a Thursday-morning message when picks are still open, naming the open slots and the first lock, plus a lock warning about an hour before a kickoff window while slots are open. Email reminders are unchanged, and the two never block each other",
+   "Nothing sends until the bot is configured on the server and you connect — until then the section simply doesn't appear"
+  ]
+ },
+ {
+  "date": "2026-12-12",
   "version": "2026-12-12.6",
   "title": "MY RECAP, because it is",
   "notes": [

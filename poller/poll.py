@@ -336,6 +336,29 @@ def main(check: bool = False):
             # Reminders must never break the stats poll.
             print(f"email reminders skipped: {exc}")
 
+    # ---- Telegram private messages (2026-12-12.7) ----
+    # Every cycle: read /start link updates, then Thursday reminders
+    # and lock warnings. Safe no-op without TELEGRAM_BOT_TOKEN.
+    # Exception class only in the log -- never anything token-shaped.
+    if not check:
+        try:
+            sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+            from app import telegram as _telegram
+            base_url = os.environ.get("RAVIX_BASE_URL",
+                                      "https://staging.ravixfs.com")
+            linked = _telegram.poll_updates(con)
+            if linked:
+                print(f"telegram members connected: {linked}")
+            n = _telegram.run_telegram_reminders(
+                con, season, datetime.now(ET), base_url)
+            if n:
+                print(f"telegram reminders sent: {n}")
+            n = _telegram.run_lock_warnings(con, season, base_url)
+            if n:
+                print(f"telegram lock warnings sent: {n}")
+        except Exception as exc:
+            print(f"telegram skipped: {type(exc).__name__}")
+
     # ---- Tuesday-morning weekly audit digest ----
     # One email per closed week to info@ravixfs.com, inside the
     # 9:00-9:15 AM ET Tuesday window, deduped by audit_report_sends.

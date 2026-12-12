@@ -64,6 +64,16 @@ def _migrate(con) -> None:
         # the CPU Smart challenge. NULL = not opted in; the record
         # counts from this week onward, no backfill.
         con.execute("ALTER TABLE members ADD COLUMN vs_cpu_opt_in_week INTEGER")
+    # Telegram private messages (2026-12-12.7): chat link + opt-in.
+    # Tables (offset/dedup) live in app/telegram.py ensure_tables.
+    if "telegram_chat_id" not in cols:
+        con.execute("ALTER TABLE members ADD COLUMN telegram_chat_id TEXT")
+    if "telegram_opt_in" not in cols:
+        con.execute("ALTER TABLE members ADD COLUMN telegram_opt_in INTEGER NOT NULL DEFAULT 0")
+    if "telegram_link_code" not in cols:
+        con.execute("ALTER TABLE members ADD COLUMN telegram_link_code TEXT")
+    if "telegram_connected_at" not in cols:
+        con.execute("ALTER TABLE members ADD COLUMN telegram_connected_at TEXT")
     wp_cols = {r["name"] for r in con.execute("PRAGMA table_info(weekly_picks)")}
     if "source" not in wp_cols:
         con.execute("ALTER TABLE weekly_picks ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'")

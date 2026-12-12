@@ -46,19 +46,40 @@
             <label class="settings-field">Email address
               <input name="email" type="email" value="{{ settings_member.email or '' }}" placeholder="you@example.com" autocomplete="email">
             </label>
-            <div class="settings-row">
-              <div>
-                <div class="settings-label">Text pick reminders</div>
-                <div class="settings-desc">Thursday morning text if you haven't made all 5 picks. Standard message rates apply.</div>
-              </div>
-              <button type="button" class="switch{% if settings_member.sms_opt_in %} on{% endif %}" role="switch" aria-checked="{% if settings_member.sms_opt_in %}true{% else %}false{% endif %}" aria-label="Text pick reminders" data-settings-switch="sms_opt_in"><span class="knob"></span></button>
-              <input type="hidden" name="sms_opt_in" value="{% if settings_member.sms_opt_in %}1{% else %}0{% endif %}">
-            </div>
-            <label class="settings-field">Mobile number
-              <input name="phone" value="{{ settings_member.phone or '' }}" placeholder="(585) 555-0123" autocomplete="tel">
-            </label>
             <button type="submit" class="settings-fallback">Save reminders</button>
           </form>
+          {% if settings_telegram_username %}
+          {# Telegram private messages (2026-12-12.7), replacing the
+             text/SMS rows. Hidden entirely until the bot username is
+             configured on the server. Both states render; JS flips
+             between them on disconnect/blocked. #}
+          <div class="settings-telegram" id="settingsTelegram">
+            <div id="telegramConnect" {% if settings_telegram_connected %}hidden{% endif %}>
+              <div class="settings-label">Telegram messages</div>
+              <div class="settings-desc">Private messages for open picks and lock warnings. One tap to connect, no phone number needed.</div>
+              <a class="telegram-connect" id="telegramConnectBtn" href="{{ settings_telegram_url }}" target="_blank" rel="noopener">Connect Telegram</a>
+              <div class="settings-desc">Opens Telegram — tap <b>Start</b> once and you're connected.</div>
+            </div>
+            <div id="telegramConnected" {% if not settings_telegram_connected %}hidden{% endif %}>
+              <form method="post" action="/submit/{{ settings_token }}/telegram" id="settingsTelegramForm">
+                <div class="settings-row">
+                  <div>
+                    <div class="settings-label">Telegram messages <span class="telegram-connected-tag">· Connected</span></div>
+                    <div class="settings-desc">Private messages for open picks and lock warnings.</div>
+                  </div>
+                  <button type="button" class="switch{% if settings_telegram_opt_in %} on{% endif %}" role="switch" aria-checked="{% if settings_telegram_opt_in %}true{% else %}false{% endif %}" aria-label="Telegram messages" data-settings-switch="telegram_opt_in"><span class="knob"></span></button>
+                  <input type="hidden" name="telegram_opt_in" value="{% if settings_telegram_opt_in %}1{% else %}0{% endif %}">
+                </div>
+                <div class="telegram-actions">
+                  <button type="submit" name="action" value="test" class="telegram-link" id="telegramTest">Send test message</button>
+                  <span aria-hidden="true">·</span>
+                  <button type="submit" name="action" value="disconnect" class="telegram-link" id="telegramDisconnect">Disconnect</button>
+                </div>
+                <button type="submit" name="action" value="save" class="settings-fallback">Save Telegram</button>
+              </form>
+            </div>
+          </div>
+          {% endif %}
           <form method="post" action="/submit/{{ settings_token }}/autopicks" id="settingsAutoForm">
             <div class="settings-row">
               <div>
@@ -133,6 +154,7 @@
   var saveBtn = document.getElementById('settingsSave');
   var status = document.getElementById('settingsStatus');
   var remindersForm = document.getElementById('settingsRemindersForm');
+  var telegramForm = document.getElementById('settingsTelegramForm');
   var autoForm = document.getElementById('settingsAutoForm');
   if (!btn || !panel) return;
   var dirty = false;
@@ -174,7 +196,7 @@
       setStatus('');
     });
   });
-  panel.querySelectorAll('input[type="email"], input[name="phone"]').forEach(function (input) {
+  panel.querySelectorAll('input[type="email"]').forEach(function (input) {
     input.addEventListener('input', function () { dirty = true; setStatus(''); });
   });
   function postForm(form) {
@@ -192,10 +214,12 @@
       if (!res.ok) throw new Error((res.d && res.d.error) || 'Could not save reminders.');
       if (res.d) {
         var email = remindersForm.querySelector('input[name="email"]');
-        var phone = remindersForm.querySelector('input[name="phone"]');
         if (email && typeof res.d.email === 'string') email.value = res.d.email;
-        if (phone && typeof res.d.phone === 'string') phone.value = res.d.phone;
       }
+      if (telegramForm) return postForm(telegramForm);
+      return {ok: true, d: {}};
+    }).then(function (res) {
+      if (!res.ok) throw new Error((res.d && res.d.error) || 'Could not save Telegram settings.');
       return postForm(autoForm);
     }).then(function (res) {
       if (!res.ok) throw new Error((res.d && res.d.error) || 'Could not save auto-picks.');
@@ -210,6 +234,53 @@
       return ok;
     });
   }
+  // Telegram test/disconnect act immediately and confirm in the menu.
+  function showTelegramConnected(connected, connectUrl) {
+    var connectBox = document.getElementById('telegramConnect');
+    var connectedBox = document.getElementById('telegramConnected');
+    if (connectBox) connectBox.hidden = connected;
+    if (connectedBox) connectedBox.hidden = !connected;
+    if (!connected && connectUrl) {
+      var btn = document.getElementById('telegramConnectBtn');
+      if (btn) btn.href = connectUrl;
+    }
+  }
+  function telegramAction(action) {
+    if (!telegramForm) return;
+    var body = new FormData(telegramForm);
+    body.set('action', action);
+    setStatus(action === 'test' ? 'Sending test…' : 'Disconnecting…');
+    fetch(telegramForm.action, {method: 'POST', body: body,
+      headers: {'Accept': 'application/json'}})
+      .then(function (r) {
+        return r.json().catch(function () { return {}; })
+          .then(function (d) { return {ok: r.ok && d.ok !== false, d: d}; });
+      })
+      .then(function (res) {
+        if (res.d && res.d.connected === false) {
+          showTelegramConnected(false, res.d.connect_url);
+          dirty = false;
+        }
+        if (!res.ok) {
+          setStatus((res.d && res.d.error) || 'Telegram action failed — try again.', true);
+        } else if (action === 'test') {
+          setStatus('Test message sent ✓');
+        } else {
+          setStatus('Telegram disconnected.');
+        }
+      })
+      .catch(function () {
+        setStatus('Telegram action failed — try again.', true);
+      });
+  }
+  var telegramTest = document.getElementById('telegramTest');
+  var telegramDisconnect = document.getElementById('telegramDisconnect');
+  if (telegramTest) telegramTest.addEventListener('click', function (e) {
+    e.preventDefault(); telegramAction('test');
+  });
+  if (telegramDisconnect) telegramDisconnect.addEventListener('click', function (e) {
+    e.preventDefault(); telegramAction('disconnect');
+  });
   saveBtn.addEventListener('click', save);
   done.addEventListener('click', function () {
     if (!dirty) { close(); return; }
@@ -221,14 +292,19 @@
     var params = new URLSearchParams(window.location.search);
     var reminders = params.get('reminders');
     var autopicks = params.get('autopicks');
-    if (reminders || autopicks) {
+    var telegram = params.get('telegram');
+    if (reminders || autopicks || telegram) {
       open();
-      if (reminders === 'badphone') {
-        setStatus("That phone number doesn't look like a valid US mobile number — reminders not changed.", true);
-      } else if (reminders === 'bademail') {
+      if (reminders === 'bademail') {
         setStatus("That email address doesn't look valid — reminders not changed.", true);
-      } else if (autopicks === 'error') {
+      } else if (autopicks === 'error' || telegram === 'error') {
         setStatus("Couldn't save that setting — try again.", true);
+      } else if (telegram === 'test') {
+        setStatus('Test message sent ✓');
+      } else if (telegram === 'disconnected') {
+        setStatus('Telegram disconnected.');
+      } else if (telegram === 'blocked') {
+        setStatus("The bot is blocked in Telegram — you've been disconnected.", true);
       } else {
         setStatus('Settings saved ✓');
       }

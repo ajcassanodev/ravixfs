@@ -21,6 +21,7 @@ from . import cpu_picks as _cpu
 from . import audit as _audit
 from . import bonus as _bonus
 from . import recap as _recap
+from . import telegram as _telegram
 from . import vs_cpu as _vs_cpu
 from shared import identity as _identity
 
@@ -115,10 +116,23 @@ def _settings_context(request):
                 return {}
             method = ("Vix" if _cpu.get_auto_method(con) == "smart"
                       else "Random")
+            member = dict(m)
+            # Telegram section (2026-12-12.7): hidden entirely until
+            # TELEGRAM_BOT_USERNAME is set on the server.
+            tg_username = _telegram.bot_username()
+            tg_connected = bool(member.get("telegram_chat_id"))
+            tg_url = ""
+            if tg_username and not tg_connected:
+                tg_url = _telegram.connect_url(con, member["id"])
         finally:
             con.close()
-        return {"settings_member": dict(m), "settings_token": token,
-                "settings_auto_method": method}
+        return {"settings_member": member, "settings_token": token,
+                "settings_auto_method": method,
+                "settings_telegram_username": tg_username,
+                "settings_telegram_connected": tg_connected,
+                "settings_telegram_opt_in": bool(
+                    member.get("telegram_opt_in")),
+                "settings_telegram_url": tg_url}
     except Exception:
         return {}
 
@@ -3253,21 +3267,30 @@ def pick_redirect(request: Request):
 
 
 @app.post("/submit/{token}/reminders")
-def save_reminders(request: Request, token: str, phone: str = Form(""),
-                   sms_opt_in: str = Form(""), email: str = Form(""),
+def save_reminders(request: Request, token: str, phone: str = Form(None),
+                   sms_opt_in: str = Form(None), email: str = Form(""),
                    email_opt_in: str = Form("")):
-    """Save a member's SMS/email reminder settings from the header
+    """Save a member's email reminder settings from the header
     settings menu. JSON when the menu's fetch asks for it (confirm
     inside the menu), otherwise a redirect back to the dashboard
-    (plain-form fallback)."""
+    (plain-form fallback).
+
+    SMS rows left the menu in 2026-12-12.7 (Telegram replaced them);
+    the SMS backend stays dormant, so absent phone/sms fields preserve
+    whatever is stored instead of wiping it."""
     wants_json = "application/json" in request.headers.get("accept", "")
     con = _db.connect()
     m = con.execute("SELECT * FROM members WHERE pick_token = ?", (token,)).fetchone()
     if not m:
         con.close()
         raise HTTPException(404, "bad pick link")
-    phone = (phone or "").strip()
-    opt_in = 1 if sms_opt_in == "1" else 0
+    if not isinstance(phone, str):
+        # Absent field (or a direct call in tests): keep stored SMS.
+        phone = dict(m).get("phone") or ""
+        opt_in = 1 if dict(m).get("sms_opt_in") else 0
+    else:
+        phone = phone.strip()
+        opt_in = 1 if sms_opt_in == "1" else 0
     e164 = _sms.normalize_phone(phone) if phone else None
     if opt_in and phone and not e164:
         con.close()
@@ -3334,6 +3357,71 @@ def save_autopicks(request: Request, token: str,
         return JSONResponse({"ok": True,
                              "auto_picks": auto_picks == "1"})
     return RedirectResponse("/dashboard?autopicks=saved", status_code=303)
+
+
+@app.post("/submit/{token}/telegram")
+def save_telegram(request: Request, token: str, action: str = Form("save"),
+                  telegram_opt_in: str = Form("")):
+    """Telegram settings from the gear menu (2026-12-12.7): opt-in
+    toggle (action=save), test message (action=test), disconnect
+    (action=disconnect). JSON for the menu's fetch, redirect for
+    plain forms — same pattern as reminders/autopicks."""
+    wants_json = "application/json" in request.headers.get("accept", "")
+    con = _db.connect()
+    m = con.execute("SELECT * FROM members WHERE pick_token = ?", (token,)).fetchone()
+    if not m:
+        con.close()
+        raise HTTPException(404, "bad pick link")
+    member = dict(m)
+    _telegram.ensure_tables(con)
+    connected = bool(member.get("telegram_chat_id"))
+    result = {"ok": True, "connected": connected,
+              "telegram_opt_in": bool(member.get("telegram_opt_in"))}
+    status = "saved"
+    if action == "disconnect":
+        _telegram.mark_disconnected(con, member["id"])
+        con.commit()
+        result.update(connected=False, telegram_opt_in=False,
+                      connect_url=_telegram.connect_url(con, member["id"]))
+        status = "disconnected"
+    elif action == "test":
+        if not connected:
+            result = {"ok": False,
+                      "error": "Connect Telegram first, then send a test."}
+            status = "error"
+        else:
+            try:
+                ok = _telegram.send_message(member["telegram_chat_id"],
+                                            _telegram.TEST_MESSAGE)
+            except _telegram.TelegramBlocked:
+                _telegram.mark_disconnected(con, member["id"])
+                con.commit()
+                result = {"ok": False, "connected": False,
+                          "telegram_opt_in": False,
+                          "error": "The bot is blocked in Telegram — "
+                                   "you've been disconnected."}
+                status = "blocked"
+            else:
+                if ok:
+                    result["test_sent"] = True
+                    status = "test"
+                else:
+                    result = {"ok": False,
+                              "error": "Couldn't send the test message — "
+                                       "try again in a minute."}
+                    status = "error"
+    else:  # save the opt-in toggle
+        opt_in = 1 if (telegram_opt_in == "1" and connected) else 0
+        con.execute("UPDATE members SET telegram_opt_in = ? WHERE id = ?",
+                    (opt_in, member["id"]))
+        con.commit()
+        result["telegram_opt_in"] = bool(opt_in)
+    con.close()
+    if wants_json:
+        return JSONResponse(result,
+                            status_code=200 if result["ok"] else 400)
+    return RedirectResponse(f"/dashboard?telegram={status}",
+                            status_code=303)
 
 
 # ---- Live substitutions (Week 7 rule) ----

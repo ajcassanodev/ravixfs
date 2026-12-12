@@ -94,6 +94,18 @@ nav{align-items:center}
 .settings-actions button{flex:1;min-height:40px;padding:8px 14px;margin:0}
 .settings-done{background:var(--bg2);color:var(--text);border:1px solid var(--line)}
 .settings-done:hover{background:rgba(255,255,255,.06)}
+/* Telegram connect section (2026-12-12.7) */
+.settings-telegram{border-top:1px solid var(--line);margin-top:6px;padding:10px 0 4px}
+.telegram-connect{display:block;text-align:center;background:#229ed9;color:#fff;
+  font-weight:700;font-size:14px;border-radius:8px;padding:10px;margin:10px 0 8px;
+  text-decoration:none}
+.telegram-connect:hover{background:#1b8ac2;color:#fff}
+.telegram-connected-tag{color:var(--green);font-size:12px;font-weight:700}
+.telegram-actions{display:flex;gap:8px;align-items:center;font-size:12px;
+  color:var(--muted);margin:2px 0 6px}
+.telegram-link{background:none;border:none;padding:0;margin:0;min-height:0;
+  color:var(--muted);font-size:12px;text-decoration:underline;cursor:pointer}
+.telegram-link:hover{color:var(--text)}
 
 /* ---- Release notes page ---- */
 .release-entry{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:14px 0}
