@@ -428,7 +428,7 @@ class TestDashboardRender(unittest.TestCase):
                            "leg1_banked": False}}
         html = _main.templates.get_template("dashboard.html").render(
             self._ctx(recap))
-        self.assertIn("THE RECAP", html)
+        self.assertIn("MY RECAP", html)
         self.assertIn("Thursday night · Week 14", html)
         self.assertIn("Elijah Ponder topped", html)
         self.assertIn("Your week so far <b>0.5</b>", html)
@@ -439,7 +439,7 @@ class TestDashboardRender(unittest.TestCase):
         self.assertIn('id="dash-totalv" data-v="100.6">100.6</span> pts',
                       html)
         self.assertIn("VIX</span>", html)
-        self.assertLess(html.index("THE RECAP"),
+        self.assertLess(html.index("MY RECAP"),
                         html.index("MY PICKS — WEEK 14"))
         self.assertIn('id="recap-card"', html)
         self.assertNotIn('id="recap-card" hidden', html)
@@ -448,7 +448,7 @@ class TestDashboardRender(unittest.TestCase):
         html = _main.templates.get_template("dashboard.html").render(
             self._ctx(None))
         self.assertIn('id="recap-card" hidden', html)
-        self.assertNotIn("THE RECAP", html.split('id="recap-card"')[1]
+        self.assertNotIn("MY RECAP", html.split('id="recap-card"')[1]
                          .split("MY PICKS")[0])
 
 

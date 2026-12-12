@@ -3,6 +3,26 @@
 {% block ticker %}{% include "_ticker.html" %}{% endblock %}
 {% block content %}
 <div class="dash">
+  <!-- MY RECAP (2026-12-12): one paragraph per closed kickoff window,
+       individualized per member, directly under the ticker (Adam's
+       call, .6), with Vix's line inside the card. Re-rendered by
+       the 60s poll from /dashboard.json (renderRecap); hidden
+       until a window completes. -->
+  <div class="dash-card recap-card" id="recap-card"{% if not recap %} hidden{% endif %}>
+    {% if recap %}
+    <div class="recap-head">
+      <span class="recap-eyebrow">MY RECAP</span>
+      <span class="recap-when">{{ recap.label }}</span>
+    </div>
+    <p class="recap-text">{{ recap.text }}</p>
+    {% if recap.vix_line %}<p class="vix-line"><span class="vix-tag">VIX</span> <em>{{ recap.vix_line }}</em></p>{% endif %}
+    <div class="recap-strip">
+      <span>Your week so far <b>{{ "%.1f"|format(recap.strip.week_points) }}</b></span>
+      {% if recap.strip.leg1_short %}<span>Leg 1 · <b>{{ recap.strip.leg1_short }}</b>{% if recap.strip.leg1_banked %} · banked ✓{% endif %}</span>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+
   {# Status strip (2026-12-12.4): dash head + rank card merged.
      Rank/season points live here only; the vs-Vix record moved in
      from the deleted VS CPU SMART card. #}
@@ -26,25 +46,6 @@
       <div class="dash-cardt">THIS WEEK — WHERE THEY COME FROM</div>
       <div class="dash-donutwrap"><div id="dash-d2"></div><div class="dash-legend" id="dash-l2"></div></div>
     </div>
-  </div>
-
-  <!-- The Recap (2026-12-12): one paragraph per closed kickoff window,
-       under the donuts, with Vix's line inside the card. Re-rendered
-       by the 60s poll from /dashboard.json (renderRecap); hidden
-       until a window completes. -->
-  <div class="dash-card recap-card" id="recap-card"{% if not recap %} hidden{% endif %}>
-    {% if recap %}
-    <div class="recap-head">
-      <span class="recap-eyebrow">THE RECAP</span>
-      <span class="recap-when">{{ recap.label }}</span>
-    </div>
-    <p class="recap-text">{{ recap.text }}</p>
-    {% if recap.vix_line %}<p class="vix-line"><span class="vix-tag">VIX</span> <em>{{ recap.vix_line }}</em></p>{% endif %}
-    <div class="recap-strip">
-      <span>Your week so far <b>{{ "%.1f"|format(recap.strip.week_points) }}</b></span>
-      {% if recap.strip.leg1_short %}<span>Leg 1 · <b>{{ recap.strip.leg1_short }}</b>{% if recap.strip.leg1_banked %} · banked ✓{% endif %}</span>{% endif %}
-    </div>
-    {% endif %}
   </div>
 
   <div class="dash-card">
@@ -353,7 +354,7 @@
     });
   }
 
-  /* The Recap card: re-render from /dashboard.json when the paragraph
+  /* MY RECAP card: re-render from /dashboard.json when the paragraph
      or the stat strip changes (a window closes, points move). The
      container always exists; it unhides when the first recap lands. */
   var recapEl = document.getElementById('recap-card');
@@ -365,7 +366,7 @@
     lastRecapJson = j;
     if (!r) { recapEl.hidden = true; recapEl.innerHTML = ''; return; }
     var s = r.strip || {};
-    var html = '<div class="recap-head"><span class="recap-eyebrow">THE RECAP</span>' +
+    var html = '<div class="recap-head"><span class="recap-eyebrow">MY RECAP</span>' +
       '<span class="recap-when">' + esc(r.label) + '</span></div>' +
       '<p class="recap-text">' + esc(r.text) + '</p>';
     if (r.vix_line) {

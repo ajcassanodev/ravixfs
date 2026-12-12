@@ -72,10 +72,14 @@ def _render(**over):
 
 
 class TestLayout(unittest.TestCase):
-    def test_order_strip_donuts_recap_picks_collapsibles(self):
+    def test_order_ticker_recap_strip_donuts_picks_collapsibles(self):
+        # MY RECAP sits directly under the ticker (Adam, 2026-12-12.6),
+        # ahead of the status strip.
         html = _render()
-        order = [html.index('id="ticker"'), html.index("status-strip"),
-                 html.index("donut-grid"), html.index("THE RECAP"),
+        order = [html.index('id="ticker"'),
+                 html.index('recap-eyebrow">MY RECAP'),
+                 html.index("status-strip"),
+                 html.index("donut-grid"),
                  html.index("MY PICKS — WEEK 14"),
                  html.index('id="scoring-detail"'),
                  html.index('id="league-trend"')]
@@ -116,7 +120,9 @@ class TestLayout(unittest.TestCase):
         html = _render()
         self.assertIn('<span class="vix-tag">VIX</span>', html)
         self.assertIn("Everyone chases sacks. I chase the ball.", html)
-        recap = html.split('id="recap-card"')[1].split("MY PICKS")[0]
+        # Recap card only: it now sits above the status strip (.6),
+        # so slice to the strip, not to MY PICKS.
+        recap = html.split('id="recap-card"')[1].split("status-strip")[0]
         self.assertIn("Your week so far <b>0.5</b>", recap)
         self.assertNotIn("Season <b", recap)
         self.assertNotIn("101.1", recap)

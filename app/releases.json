@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-12",
+  "version": "2026-12-12.6",
+  "title": "MY RECAP, because it is",
+  "notes": [
+   "The recap card is written for you alone — your picks, your Leg 1, your window — so the header now says MY RECAP instead of THE RECAP, and the card moved up to sit directly under the ticker, ahead of the status strip and donuts. Vix's line moved with it"
+  ]
+ },
+ {
+  "date": "2026-12-12",
   "version": "2026-12-12.5",
   "title": "Settings menu renders on top again",
   "notes": [
