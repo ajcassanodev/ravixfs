@@ -267,16 +267,35 @@ class TestMarkFinalGames(unittest.TestCase):
         self._add_state(con, "20261210_SEA@SF", "SEA", "SF", "pre")
         con.commit()
         n = tl._mark_final_games(con, now)
-        self.assertEqual(n, 2)  # MIN@NE (was in) + DAL@PHI (no row)
+        self.assertEqual(n, 1)  # MIN@NE (was in); DAL@PHI has no row
         got = {r["game_id"]: r["state"] for r in con.execute(
             "SELECT game_id, state FROM game_states")}
         self.assertEqual(got["20261210_MIN@NE"], "post")
         self.assertEqual(got["20261210_BUF@KC"], "in")
-        self.assertEqual(got["20261210_DAL@PHI"], "post")
+        # No state row: stays unlabeled, dashboard shows kickoff time
+        # rather than a false "Final" (guard added Dec 12, 2026).
+        self.assertNotIn("20261210_DAL@PHI", got)
         self.assertEqual(got["20261210_SEA@SF"], "pre")
         self.assertNotIn("20261211_GB@CHI", got)
         # Second run is a no-op: nothing newly marked final.
         self.assertEqual(tl._mark_final_games(con, now), 0)
+
+    def test_naive_kickoff_no_row_not_marked_final(self):
+        # Regression for Thu Dec 10, 2026: if kickoff_utc is stored as
+        # naive ET wall time it parses as UTC, putting kickoff 5h
+        # early, so a 1:00 PM ET Sunday game looks 4.5h+ past by
+        # 12:45 PM ET — before it starts. With no state row (the
+        # poller never saw it live) it must not be stamped "Final".
+        con = self._con()
+        now = datetime(2026, 12, 13, 17, 45, tzinfo=timezone.utc)
+        con.execute(
+            "INSERT INTO games VALUES (?, ?, ?, ?, ?)",
+            (SEASON, WEEK, "KC", "CIN", "2026-12-13T13:00:00"))
+        con.commit()
+        self.assertEqual(tl._mark_final_games(con, now), 0)
+        got = [r["game_id"] for r in con.execute(
+            "SELECT game_id FROM game_states")]
+        self.assertEqual(got, [])
 
     def test_run_live_marks_finals_even_without_api_key(self):
         con = self._con()

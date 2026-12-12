@@ -141,14 +141,17 @@ def _upsert_game_state(con, season, week, game_id, away, home,
 def _mark_final_games(con, now):
     """Mark games past their live window as final, with no API call.
 
-    A stored "in" row means we saw the game live and the window has
-    closed, so it is over. A game with no row at all is likewise over
-    — the poller never saw it (key missing, budget spent, or a down
-    cycle) — and "Final" beats a stale kickoff time on the dashboard.
-    A stored "pre" row is left alone: the game was delayed past its
-    window and may still be played, and "pre" keeps the kickoff-window
-    fallbacks (labels, SUB button) working. Returns the number of
-    games newly marked final. Does not commit.
+    Only a game we actually saw live (a stored "in" row) is marked
+    final once its window closes. A game with no row at all stays
+    unlabeled, so the dashboard falls back to its kickoff time:
+    the poller never seeing a game can also mean the stored kickoff
+    parsed wrong (naive ET read as UTC puts kickoff 5h early), and
+    stamping "Final" then is worse than a stale kickoff time — that
+    is exactly what Thursday Dec 10, 2026 showed, "Final" badges
+    mid-game. A stored "pre" row is likewise left alone: the game
+    was delayed past its window and may still be played, and "pre"
+    keeps the kickoff-window fallbacks (labels, SUB button) working.
+    Returns the number of games newly marked final. Does not commit.
     """
     _ensure_tables(con)
     n = 0
@@ -169,7 +172,7 @@ def _mark_final_games(con, now):
             "SELECT state FROM game_states WHERE season = ? AND week = ? "
             "AND game_id = ?",
             (r["season"], r["week"], game_id)).fetchone()
-        if cur and cur["state"] in ("pre", "post"):
+        if not cur or cur["state"] in ("pre", "post"):
             continue
         _upsert_game_state(con, r["season"], r["week"], game_id,
                            r["away_team"], r["home_team"], "post", "Final",

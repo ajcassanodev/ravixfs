@@ -1,5 +1,14 @@
 [
  {
+  "date": "2026-12-12",
+  "version": "2026-12-12.1",
+  "title": "Guard against false \"Final\" labels",
+  "notes": [
+   "Thursday's first live test of the Tank01 feed showed no quarter/clock and some picks marked \"Final\" mid-game — the poller was stamping games final from the schedule alone, including games it never saw live",
+   "A game is now only marked Final if the poller actually saw it live first; a game with no live state stays unlabeled and shows its kickoff time. This prevents false \"Final\" labels while the feed root cause is confirmed — scoring, subs, and the SUB-button fallback are untouched"
+  ]
+ },
+ {
   "date": "2026-12-09",
   "version": "2026-12-09.1",
   "title": "Live game states now come from Tank01",
