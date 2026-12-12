@@ -229,13 +229,186 @@ class TestNoEnv(TelegramBase):
                 self.con, SEASON, thu, "https://x"), 0)
             self.assertEqual(_tg.run_lock_warnings(
                 self.con, SEASON, "https://x"), 0)
+            self.assertEqual(_tg.run_recap_messages(
+                self.con, SEASON, "https://x"), 0)
         self.assertEqual(self.sent, [])
+        # No token: the no-backfill marker is not seeded either, so
+        # configuring the bot later still can't blast old windows.
+        self.assertIsNone(self.con.execute(
+            "SELECT value FROM telegram_state "
+            "WHERE key = 'recaps_since'").fetchone())
 
     def test_no_username_no_connect_url(self):
         self.add_member()
         with mock.patch.dict(os.environ, {"TELEGRAM_BOT_USERNAME": ""}):
             self.assertEqual(_tg.bot_username(), "")
             self.assertEqual(_tg.connect_url(self.con, 1), "")
+
+
+class TestRecapMessages(TelegramBase):
+    """2026-12-12.10: personal MY RECAP + Vix line after each window
+    closes. Week 14, 2026: Thu Dec 10 8:15 PM ET, Sun 1 / 4:25 /
+    8:20 PM ET, Mon 8:15 PM ET (kickoffs in UTC below)."""
+
+    SAT_NOON = datetime(2026, 12, 12, 17, 0, tzinfo=timezone.utc)
+    SUN_5PM = datetime(2026, 12, 13, 22, 0, tzinfo=timezone.utc)
+    MON_1AM = datetime(2026, 12, 14, 6, 0, tzinfo=timezone.utc)
+    MON_9AM = datetime(2026, 12, 14, 14, 0, tzinfo=timezone.utc)
+    TUE_1AM = datetime(2026, 12, 15, 6, 0, tzinfo=timezone.utc)
+    TUE_9AM = datetime(2026, 12, 15, 14, 0, tzinfo=timezone.utc)
+    BASE = "https://staging.example"
+
+    def setUp(self):
+        super().setUp()
+        self.add_member(1, telegram_chat_id="555", telegram_opt_in=1)
+        self.add_member(4, "CPU Smart", "tok4")
+        for away, home, ko in [
+                ("MIN", "NE", "2026-12-11T01:15:00+00:00"),
+                ("DEN", "KC", "2026-12-13T18:00:00+00:00"),
+                ("LV", "LAC", "2026-12-13T21:25:00+00:00"),
+                ("BUF", "GB", "2026-12-14T01:20:00+00:00"),
+                ("PIT", "JAX", "2026-12-15T01:15:00+00:00")]:
+            self.con.execute(
+                "INSERT INTO games VALUES (?, 14, ?, ?, ?)",
+                (SEASON, away, home, ko))
+        for pid, name, team in [("ponder", "Elijah Ponder", "NE"),
+                                ("bailey", "David Bailey", "DEN"),
+                                ("rousseau", "Greg Rousseau", "BUF"),
+                                ("watt", "T.J. Watt", "PIT")]:
+            self.con.execute(
+                "INSERT INTO players (player_id, name, team, position, "
+                "position_group, status) VALUES (?, ?, ?, 'LB', 'LB', "
+                "'ACT')", (pid, name, team))
+            self.con.execute(
+                "INSERT INTO weekly_picks VALUES (1, ?, ?, 14, 'x', "
+                "'manual', 0)", (pid, SEASON))
+        self.con.execute(
+            "INSERT INTO weekly_picks VALUES (4, 'ponder', ?, 14, 'x', "
+            "'manual', 0)", (SEASON,))
+        self.con.execute(
+            "INSERT INTO bonus_challenges VALUES "
+            "(?, 14, 'sacks', 1, '1+ sack by one player', 'x')",
+            (SEASON,))
+        self.con.commit()
+
+    def stats(self, pid, **kw):
+        cols = ["tackles", "sacks", "interceptions", "forced_fumbles",
+                "fumble_recoveries", "safeties", "def_tds"]
+        self.con.execute(
+            f"INSERT INTO weekly_stats (player_id, season, week, "
+            f"{', '.join(cols)}) VALUES (?, ?, 14, "
+            f"{', '.join('?' * len(cols))})",
+            (pid, SEASON, *[kw.get(c, 0) for c in cols]))
+        self.con.commit()
+
+    def run_recaps(self, now):
+        return _tg.run_recap_messages(self.con, SEASON, self.BASE,
+                                      now_utc=now)
+
+    def test_window_close_sends_once_with_recap_vix_and_link(self):
+        self.stats("ponder", tackles=5)          # Thursday, 0.5 pts
+        # First run (deploy, Saturday) seeds the no-backfill marker:
+        # Thursday's already-closed window is never blasted.
+        self.assertEqual(self.run_recaps(self.SAT_NOON), 0)
+        self.assertEqual(self.sent, [])
+        self.stats("bailey", tackles=3, sacks=1)  # Sunday 1 PM, 2.3
+        self.assertEqual(self.run_recaps(self.SUN_5PM), 1)
+        chat, text = self.sent[0]
+        self.assertEqual(chat, "555")
+        self.assertTrue(text.startswith(
+            "MY RECAP — Sunday 1 PM · Week 14"))
+        self.assertIn("Bailey", text)
+        self.assertIn("\n\nVIX: ", text)
+        self.assertIn(f"Dashboard: {self.BASE}/submit/tok1", text)
+        self.assertNotIn("Thursday", text.split("\n")[0])
+        # Dedup across poller cycles/restarts.
+        self.assertEqual(self.run_recaps(
+            self.SUN_5PM + timedelta(minutes=15)), 0)
+        self.assertEqual(len(self.sent), 1)
+        rows = self.con.execute(
+            "SELECT window_key FROM telegram_recaps").fetchall()
+        self.assertEqual([r["window_key"] for r in rows],
+                         ["2026-12-13:early"])
+
+    def test_first_run_after_close_never_backfills(self):
+        self.stats("ponder", tackles=5)
+        self.stats("bailey", tackles=3, sacks=1)
+        # Deploy lands after the Sunday 1 PM window already closed.
+        self.assertEqual(self.run_recaps(self.SUN_5PM), 0)
+        self.assertEqual(self.run_recaps(
+            self.SUN_5PM + timedelta(minutes=15)), 0)
+        self.assertEqual(self.sent, [])
+
+    def test_late_night_hold_releases_in_morning(self):
+        self.stats("ponder", tackles=5)
+        self.stats("bailey", tackles=3, sacks=1)
+        self.stats("rousseau", tackles=5)  # Sunday night, 0.5 pts
+        self.assertEqual(self.run_recaps(self.SAT_NOON), 0)
+        self.assertEqual(self.run_recaps(self.SUN_5PM), 1)  # Sun 1 PM
+        # Sunday night closes 11:50 PM ET: held at 1 AM, and the
+        # scoreless Sunday late window never becomes a recap.
+        self.assertEqual(self.run_recaps(self.MON_1AM), 0)
+        self.assertEqual(self.run_recaps(self.MON_9AM), 1)
+        self.assertTrue(self.sent[-1][1].startswith(
+            "MY RECAP — Sunday night · Week 14"))
+        self.assertEqual(self.run_recaps(
+            self.MON_9AM + timedelta(minutes=15)), 0)
+        keys = [r["window_key"] for r in self.con.execute(
+            "SELECT window_key FROM telegram_recaps ORDER BY sent_at")]
+        self.assertNotIn("2026-12-13:late", keys)
+
+    def test_final_window_held_until_tuesday_morning(self):
+        self.stats("ponder", tackles=5)
+        self.stats("bailey", tackles=3, sacks=1)
+        self.stats("rousseau", tackles=5)
+        self.stats("watt", tackles=3, sacks=2)  # Monday night
+        self.assertEqual(self.run_recaps(self.SAT_NOON), 0)
+        self.assertEqual(self.run_recaps(self.SUN_5PM), 1)
+        self.assertEqual(self.run_recaps(self.MON_9AM), 1)  # SNF
+        # Monday night closes 11:45 PM ET: held at 1 AM Tuesday.
+        self.assertEqual(self.run_recaps(self.TUE_1AM), 0)
+        self.assertEqual(self.run_recaps(self.TUE_9AM), 1)
+        self.assertTrue(self.sent[-1][1].startswith(
+            "MY RECAP — Week 14 final"))
+        self.assertEqual(self.run_recaps(
+            self.TUE_9AM + timedelta(minutes=15)), 0)
+
+    def test_opted_out_and_disconnected_skipped(self):
+        self.add_member(2, "Chris Cassano", "tok2",
+                        telegram_chat_id="556", telegram_opt_in=0)
+        self.add_member(3, "Tim Biroscak", "tok3")  # never connected
+        self.stats("bailey", tackles=3, sacks=1)
+        self.assertEqual(self.run_recaps(self.SAT_NOON), 0)
+        self.assertEqual(self.run_recaps(self.SUN_5PM), 1)
+        self.assertEqual([c for c, _t in self.sent], ["555"])
+
+    def test_blocked_bot_marks_disconnected(self):
+        self.stats("bailey", tackles=3, sacks=1)
+        self.assertEqual(self.run_recaps(self.SAT_NOON), 0)
+        with mock.patch.object(_tg, "send_message",
+                               side_effect=_tg.TelegramBlocked("x")):
+            self.assertEqual(self.run_recaps(self.SUN_5PM), 0)
+        m = self.member()
+        self.assertIsNone(m["telegram_chat_id"])
+        self.assertEqual(m["telegram_opt_in"], 0)
+        self.assertEqual(self.con.execute(
+            "SELECT COUNT(*) AS c FROM telegram_recaps"
+        ).fetchone()["c"], 0)
+
+    def test_deliver_at_hold_rules(self):
+        # Thu close 11:45 PM ET -> Fri 8 AM ET.
+        self.assertEqual(
+            _tg.recap_deliver_at(
+                datetime(2026, 12, 11, 4, 45, tzinfo=timezone.utc)),
+            datetime(2026, 12, 11, 13, 0, tzinfo=timezone.utc))
+        # Sun 1 PM window close 4:30 PM ET -> immediate.
+        close = datetime(2026, 12, 13, 21, 30, tzinfo=timezone.utc)
+        self.assertEqual(_tg.recap_deliver_at(close), close)
+        # SNF close 11:50 PM ET -> Mon 8 AM ET.
+        self.assertEqual(
+            _tg.recap_deliver_at(
+                datetime(2026, 12, 14, 4, 50, tzinfo=timezone.utc)),
+            datetime(2026, 12, 14, 13, 0, tzinfo=timezone.utc))
 
 
 class TestSettingsSection(unittest.TestCase):

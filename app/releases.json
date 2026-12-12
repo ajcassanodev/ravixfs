@@ -1,6 +1,16 @@
 [
  {
   "date": "2026-12-12",
+  "version": "2026-12-12.10",
+  "title": "Your recap, delivered to Telegram",
+  "notes": [
+   "Connected Telegram members now get their personal MY RECAP and Vix's line as a private message after each set of games finishes — Thursday night, Sunday 1 PM, Sunday 4 PM, Sunday night, and the full-week final after Monday night. It's the same text as the dashboard card, with a link back to your dashboard",
+   "Windows that finish late at night don't buzz your phone: anything closing after 11 PM ET is held until 8 AM the next morning, so the Sunday night recap arrives Monday morning and the week final on Tuesday morning",
+   "Only windows that close after this release are sent — nothing old is backfilled — and each recap sends exactly once. The Telegram toggle in the gear menu controls these too"
+  ]
+ },
+ {
+  "date": "2026-12-12",
   "version": "2026-12-12.9",
   "title": "Telegram test message actually sends now",
   "notes": [

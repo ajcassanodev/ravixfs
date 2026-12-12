@@ -1,13 +1,15 @@
 """Telegram private-message notifications (2026-12-12.7; 1-minute
-connection checks 2026-12-12.8).
+connection checks 2026-12-12.8; window recap delivery 2026-12-12.10).
 
 Replaces SMS in the settings gear menu (SMS backend stays dormant).
 Members connect once via a t.me deep link carrying a per-member random
 link code; a 1-minute telegram-only timer (poller/telegram_fast.py,
 15-minute poller as fallback) reads /start <code> updates, stores the
 chat id, and from then on the site can message the member privately:
-Thursday pick reminders (mirroring email) and lock warnings an hour
-before a kickoff window while slots are still open.
+Thursday pick reminders (mirroring email), lock warnings an hour
+before a kickoff window while slots are still open, and their
+personal MY RECAP + Vix line after each kickoff window closes
+(held overnight when a window closes late).
 
 Config from the environment:
     TELEGRAM_BOT_TOKEN     (BotFather token; never logged)
@@ -34,9 +36,11 @@ ET = ZoneInfo("America/New_York")
 
 PICKS_NEEDED = 5
 WELCOME = ("You're connected to Prime5 Alerts. I'll message you here "
-           "when picks are open or a lock is coming.")
+           "when picks are open, a lock is coming, or a window recap "
+           "lands.")
 TEST_MESSAGE = ("Prime5 Alerts test — you're connected. I'll message "
-                "you here when picks are open or a lock is coming.")
+                "you here when picks are open, a lock is coming, or a "
+                "window recap lands.")
 
 
 class TelegramBlocked(Exception):
@@ -80,6 +84,13 @@ def ensure_tables(con) -> None:
         "member_id INTEGER NOT NULL REFERENCES members(id), "
         "kickoff_utc TEXT NOT NULL, sent_at TEXT NOT NULL, "
         "PRIMARY KEY (season, week, member_id, kickoff_utc))")
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS telegram_recaps ("
+        "season INTEGER NOT NULL, week INTEGER NOT NULL, "
+        "window_key TEXT NOT NULL, "
+        "member_id INTEGER NOT NULL REFERENCES members(id), "
+        "sent_at TEXT NOT NULL, "
+        "PRIMARY KEY (season, week, window_key, member_id))")
 
 
 def _api(method: str, payload: dict):
@@ -295,7 +306,8 @@ def _pick_count(con, member_id: int, season: int, week: int) -> int:
 
 def _connected_members(con):
     return con.execute(
-        "SELECT id, name, pick_token, telegram_chat_id FROM members "
+        "SELECT id, name, pick_token, telegram_chat_id, "
+        "COALESCE(is_test, 0) AS is_test FROM members "
         "WHERE telegram_opt_in = 1 AND telegram_chat_id IS NOT NULL "
         "AND telegram_chat_id != '' AND COALESCE(is_active, 1) = 1"
     ).fetchall()
@@ -420,4 +432,137 @@ def run_lock_warnings(con, season: int, base_url: str,
                     (season, week, m["id"], ko, now_utc.isoformat()))
                 sent += 1
     con.commit()
+    return sent
+
+
+# ---- Window recap delivery (2026-12-12.10) ----
+# After each kickoff window closes, connected + opted-in members get
+# their personal MY RECAP paragraph and Vix's line — the same text
+# the dashboard card shows, through the same writer/cache
+# (app/main.py member_window_recap). Rides the 15-minute poller.
+#
+# No backfill: the first run stamps telegram_state.recaps_since and
+# only windows closing after that stamp are ever sent, so deploying
+# mid-week never blasts an already-closed window. A 12-hour grace
+# after the delivery moment tolerates poller downtime (and lets a
+# member who connects just after a window closes still get that
+# fresh recap) without ever sending stale ones.
+RECAP_GRACE = timedelta(hours=12)
+
+
+def recap_deliver_at(close_utc: datetime) -> datetime:
+    """When a window's recap may be sent (UTC). Windows closing
+    after 11:00 PM ET (Thursday night, Sunday night, Monday night)
+    are held until 8:00 AM ET the next morning; a close in the
+    small hours before 8 AM waits for that same 8 AM."""
+    if close_utc.tzinfo is None:
+        close_utc = close_utc.replace(tzinfo=timezone.utc)
+    local = close_utc.astimezone(ET)
+    if local.hour >= 23:
+        morning = (local + timedelta(days=1)).replace(
+            hour=8, minute=0, second=0, microsecond=0)
+    elif local.hour < 8:
+        morning = local.replace(hour=8, minute=0, second=0,
+                                microsecond=0)
+    else:
+        return close_utc
+    return morning.astimezone(timezone.utc)
+
+
+def _recap_message(parts: dict, base_url: str, pick_token: str) -> str:
+    lines = [f"MY RECAP — {parts['label']}", "", parts["text"]]
+    if parts.get("vix_line"):
+        lines += ["", f"VIX: {parts['vix_line']}"]
+    lines += ["", f"Dashboard: {base_url}/submit/{pick_token}"]
+    return "\n".join(lines)
+
+
+def run_recap_messages(con, season: int, base_url: str,
+                       now_utc: datetime = None) -> int:
+    """Send due window recaps. Returns the number sent. Deduped per
+    member per (season, week, window) in telegram_recaps, committed
+    after each send, so poller cycles and restarts never double-send
+    and the overnight hold survives. Safe no-op without a token;
+    per-member failures are logged by class and skipped."""
+    if not configured():
+        return 0
+    ensure_tables(con)
+    now_utc = now_utc or datetime.now(timezone.utc)
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
+    try:
+        from . import main as _main
+    except ImportError:  # top-level import (tests)
+        import main as _main
+    windows = _main.recap_delivery_windows(con, season, now_utc)
+    row = con.execute(
+        "SELECT value FROM telegram_state WHERE key = 'recaps_since'"
+    ).fetchone()
+    if not row or not row["value"]:
+        # First run: seed the no-backfill marker. Windows already
+        # closed at deploy time are never sent; the next window to
+        # close is the first recap anyone gets.
+        con.execute(
+            "INSERT INTO telegram_state (key, value) "
+            "VALUES ('recaps_since', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (now_utc.isoformat(),))
+        con.commit()
+        return 0
+    since = datetime.fromisoformat(row["value"])
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=timezone.utc)
+    members = _connected_members(con)
+    if not members:
+        return 0
+    sent = 0
+    blocked = set()
+    for win in windows:
+        if win["close"] <= since:
+            continue
+        deliver_at = recap_deliver_at(win["close"])
+        if now_utc < deliver_at or now_utc > deliver_at + RECAP_GRACE:
+            continue
+        for m in members:
+            if m["id"] in blocked:
+                continue
+            if not win["is_final"] and not win["scored_by_test"].get(
+                    int(m["is_test"] or 0)):
+                continue  # scoreless window never becomes a recap
+            already = con.execute(
+                "SELECT 1 FROM telegram_recaps WHERE season = ? "
+                "AND week = ? AND window_key = ? AND member_id = ?",
+                (season, win["week"], win["window_key"],
+                 m["id"])).fetchone()
+            if already:
+                continue
+            try:
+                member = con.execute(
+                    "SELECT * FROM members WHERE id = ?",
+                    (m["id"],)).fetchone()
+                parts = _main.member_window_recap(
+                    con, member, season, win["week"], win["pick_week"],
+                    win["window_key"], now_utc)
+                if not parts or not parts.get("text"):
+                    continue
+                text = _recap_message(parts, base_url, m["pick_token"])
+                ok = send_message(m["telegram_chat_id"], text)
+            except TelegramBlocked:
+                mark_disconnected(con, m["id"])
+                con.commit()
+                blocked.add(m["id"])
+                continue
+            except Exception as exc:
+                log.warning("telegram recap failed for member %s: %s",
+                            m["id"], type(exc).__name__)
+                continue
+            if ok:
+                con.execute(
+                    "INSERT OR IGNORE INTO telegram_recaps (season, "
+                    "week, window_key, member_id, sent_at) "
+                    "VALUES (?,?,?,?,?)",
+                    (season, win["week"], win["window_key"], m["id"],
+                     now_utc.isoformat()))
+                con.commit()
+                sent += 1
     return sent

@@ -1621,6 +1621,147 @@ def _vix_facts(con, member, season, week, w, ordered, is_final,
     }
 
 
+def _window_recap_text(con, member, season, week, pick_week, ordered, w,
+                       member_lines, rank, total, now, vs_cpu=None):
+    """(label, paragraph, vix_line) for one specific window — the
+    shared core of the dashboard card and Telegram recap delivery
+    (2026-12-12.10), so the message a member gets is the same text
+    the card shows, through the same writer/cache."""
+    is_final = w is ordered[-1]
+    facts = _recap_facts(con, member, season, week, pick_week, w,
+                         is_final, member_lines, rank, total, now)
+    label = (f"Week {week} final" if is_final
+             else f"{facts['window_label']} · Week {week}")
+    vix_line = None
+    try:
+        vix_line = _recap.write_vix(
+            _vix_facts(con, member, season, week, w, ordered,
+                       is_final, member_lines, facts, vs_cpu), con)
+    except Exception:
+        vix_line = None
+    return label, _recap.write_recap(facts, con), vix_line
+
+
+def _pick_week_at(con, season, now):
+    """current_pick_week's rule with an injectable clock: earliest
+    week whose last kickoff is still in the future (+4h grace), else
+    the last week with games."""
+    from datetime import timedelta
+    rows = con.execute(
+        "SELECT week, MAX(kickoff_utc) AS last FROM games "
+        "WHERE season = ? GROUP BY week ORDER BY week", (season,)
+    ).fetchall()
+    for r in rows:
+        try:
+            last = datetime.fromisoformat(
+                str(r["last"]).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            continue
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        if last + timedelta(hours=4) > now:
+            return r["week"]
+    return rows[-1]["week"] if rows else 1
+
+
+def recap_delivery_windows(con, season, now):
+    """Closed, recap-eligible windows for Telegram delivery
+    (2026-12-12.10), oldest first: the pick week and the week before
+    it (the final's late-night hold releases Tuesday morning, after
+    the pick week has rolled). A non-final window is eligible only
+    for a standings table it actually scored in — a scoreless window
+    never becomes a recap, same rule as the card; the final window
+    is eligible for both tables once closed. Each entry:
+    {week, pick_week, window_key, label, close, is_final,
+    scored_by_test: {0: bool, 1: bool}}."""
+    pick_week = _pick_week_at(con, season, now)
+    out = []
+    for week in (pick_week - 1, pick_week):
+        if week < 1:
+            continue
+        by_key = {}
+        for is_test in (0, 1):
+            members = [(r["id"], r["name"]) for r in con.execute(
+                "SELECT id, name FROM members "
+                "WHERE COALESCE(is_active, 1) = 1 "
+                "AND COALESCE(is_test, 0) = ? ORDER BY name",
+                (is_test,))]
+            entries, member_lines = [], {}
+            for i, n in members:
+                pts, lines = scoring.member_week_points(
+                    con, i, season, week)
+                entries.append({"name": n, "points": pts})
+                member_lines[n] = lines
+            ordered = _week_windows(con, season, week, entries,
+                                    member_lines)
+            for w in ordered:
+                wk = _window_key_str(w["key"])
+                entry = by_key.setdefault(wk, {
+                    "week": week, "pick_week": pick_week,
+                    "window_key": wk, "close": w["close"],
+                    "is_final": w is ordered[-1],
+                    "scored_by_test": {0: False, 1: False},
+                    "_key": w["key"],
+                })
+                if any(v > 0 for v in w["gains"].values()):
+                    entry["scored_by_test"][is_test] = True
+        for entry in sorted(by_key.values(), key=lambda e: e["close"]):
+            if now < entry["close"]:
+                continue
+            _subj, _adv, lab = _window_prose(entry.pop("_key"))
+            entry["label"] = (f"Week {week} final" if entry["is_final"]
+                              else f"{lab} · Week {week}")
+            out.append(entry)
+    return out
+
+
+def member_window_recap(con, member, season, week, pick_week,
+                        window_key, now):
+    """{label, text, vix_line} for one member and one window, or
+    None when the window doesn't exist. Rank/total are the member's
+    standings line through the recap week; the vs-CPU record follows
+    the dashboard's closed-weeks rule."""
+    mid, mname = member["id"], member["name"]
+    is_test = bool(member["is_test"]) if "is_test" in member.keys() else False
+    members = [(r["id"], r["name"]) for r in con.execute(
+        "SELECT id, name FROM members WHERE COALESCE(is_active, 1) = 1 "
+        "AND COALESCE(is_test, 0) = ? ORDER BY name",
+        (1 if is_test else 0,))]
+    if not any(i == mid for i, _n in members):
+        members.append((mid, mname))
+    entries, member_lines = [], {}
+    for i, n in members:
+        pts, lines = scoring.member_week_points(con, i, season, week)
+        entries.append({"name": n, "points": pts})
+        member_lines[n] = lines
+    ordered = _week_windows(con, season, week, entries, member_lines)
+    w = next((x for x in ordered
+              if _window_key_str(x["key"]) == window_key), None)
+    if w is None:
+        return None
+    rank, total = 1, 0.0
+    try:
+        real, test = scoring.standings(con, season, through_week=week)
+        for i, (tmid, _tname, ttotal) in enumerate(
+                test if is_test else real):
+            if tmid == mid:
+                rank, total = i + 1, ttotal
+                break
+    except Exception:
+        pass
+    vs_cpu = None
+    try:
+        vs_cpu = _vs_cpu.member_vs_cpu(
+            con, mid, season,
+            _vs_cpu.closed_record_week(con, season, week))
+    except Exception:
+        vs_cpu = None
+    label, text, vix_line = _window_recap_text(
+        con, member, season, week, pick_week, ordered, w,
+        member_lines, rank, total, now, vs_cpu=vs_cpu)
+    return {"label": label, "text": text, "vix_line": vix_line}
+
+
 def _recap_card(con, member, season, pick_week, week_total, rank, total,
                 bonus, now=None, vs_cpu=None):
     """The dashboard recap card dict {label, text, strip}, or None when
@@ -1649,23 +1790,14 @@ def _recap_card(con, member, season, pick_week, week_total, rank, total,
         active = _recap_active_window(ordered, now)
         if active is None:
             continue
-        is_final = active is ordered[-1]
-        facts = _recap_facts(con, member, season, week, pick_week, active,
-                             is_final, member_lines, rank, total, now)
-        label = (f"Week {week} final" if is_final
-                 else f"{facts['window_label']} · Week {week}")
+        label, text, vix_line = _window_recap_text(
+            con, member, season, week, pick_week, ordered, active,
+            member_lines, rank, total, now, vs_cpu=vs_cpu)
         challenge_label = ((bonus or {}).get("challenge") or {}).get(
             "label", "")
-        vix_line = None
-        try:
-            vix_line = _recap.write_vix(
-                _vix_facts(con, member, season, week, active, ordered,
-                           is_final, member_lines, facts, vs_cpu), con)
-        except Exception:
-            vix_line = None
         return {
             "label": label,
-            "text": _recap.write_recap(facts, con),
+            "text": text,
             "vix_line": vix_line,
             # Deduped 2026-12-12.4: season rank/points live in the
             # status strip only; the recap strip keeps week + Leg 1.

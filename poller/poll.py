@@ -359,6 +359,13 @@ def main(check: bool = False):
             n = _telegram.run_lock_warnings(con, season, base_url)
             if n:
                 print(f"telegram lock warnings sent: {n}")
+            # Window recaps (2026-12-12.10): personal MY RECAP + Vix
+            # line after each window closes, held overnight for
+            # late closes. Deduped; first run seeds a no-backfill
+            # marker so deploying mid-week blasts nothing old.
+            n = _telegram.run_recap_messages(con, season, base_url)
+            if n:
+                print(f"telegram recaps sent: {n}")
         except Exception as exc:
             print(f"telegram skipped: {type(exc).__name__}")
 
