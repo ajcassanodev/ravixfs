@@ -350,5 +350,84 @@ class TestEndpoints(TelegramBase):
         self.assertEqual(m["sms_opt_in"], 1)
 
 
+class TestFastCheck(TelegramBase):
+    """2026-12-12.8: 1-minute telegram-only check + overlap guard."""
+
+    def _fast_module(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "telegram_fast", ROOT / "poller" / "telegram_fast.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.DB_PATH = self.db_path
+        return mod
+
+    def test_fast_path_links_and_welcomes_only(self):
+        self.add_member()
+        code = _tg.link_code_for(self.con, 1)
+        self.updates = [{"update_id": 20, "message": {
+            "text": f"/start {code}", "chat": {"id": 555}}}]
+        fast = self._fast_module()
+        with mock.patch.object(_tg, "run_telegram_reminders") as rem, \
+                mock.patch.object(_tg, "run_lock_warnings") as warn:
+            self.assertEqual(fast.main(), 0)
+        rem.assert_not_called()
+        warn.assert_not_called()
+        m = self.member()
+        self.assertEqual(m["telegram_chat_id"], "555")
+        self.assertEqual(self.sent, [(555, _tg.WELCOME)])
+        row = self.con.execute(
+            "SELECT value FROM telegram_state WHERE key='update_offset'"
+        ).fetchone()
+        self.assertEqual(row["value"], "21")
+
+    def test_fast_path_no_token_noop(self):
+        fast = self._fast_module()
+        fast.DB_PATH = os.path.join(self.tmp.name, "never-created.db")
+        with mock.patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": ""}):
+            self.assertEqual(fast.main(), 0)
+        self.assertFalse(os.path.exists(fast.DB_PATH))
+        self.assertEqual(self.sent, [])
+
+    def test_overlap_guard_skips_and_preserves_offset(self):
+        self.add_member()
+        code = _tg.link_code_for(self.con, 1)
+        self.updates = [{"update_id": 30, "message": {
+            "text": f"/start {code}", "chat": {"id": 555}}}]
+        held = _tg._acquire_poll_lock(self.con)
+        self.assertIsNotNone(held)
+        try:
+            # Second run (fast timer vs 15-min poller) skips entirely:
+            # no getUpdates, no link, no offset write.
+            self.assertEqual(_tg.poll_updates(self.con), 0)
+            self.assertIsNone(self.member()["telegram_chat_id"])
+            self.assertEqual(self.sent, [])
+            row = self.con.execute(
+                "SELECT value FROM telegram_state "
+                "WHERE key='update_offset'").fetchone()
+            self.assertIsNone(row)
+        finally:
+            held.close()
+        # Lock released: the next run links and advances the offset.
+        self.assertEqual(_tg.poll_updates(self.con), 1)
+        self.assertEqual(self.member()["telegram_chat_id"], "555")
+        row = self.con.execute(
+            "SELECT value FROM telegram_state WHERE key='update_offset'"
+        ).fetchone()
+        self.assertEqual(row["value"], "31")
+
+    def test_timer_units_run_every_minute(self):
+        timer = (ROOT / "deploy" /
+                 "ravixfs-staging-telegram.timer").read_text()
+        self.assertIn("OnUnitActiveSec=1min", timer)
+        service = (ROOT / "deploy" /
+                   "ravixfs-staging-telegram.service").read_text()
+        self.assertIn("poller/telegram_fast.py", service)
+        self.assertIn("EnvironmentFile=/etc/ravixfs.env", service)
+        self.assertIn(
+            "Environment=RAVIXFS_DB=/opt/ravixfs-staging/ravixfs.db",
+            service)
+
+
 if __name__ == "__main__":
     unittest.main()

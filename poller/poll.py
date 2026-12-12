@@ -339,6 +339,9 @@ def main(check: bool = False):
     # ---- Telegram private messages (2026-12-12.7) ----
     # Every cycle: read /start link updates, then Thursday reminders
     # and lock warnings. Safe no-op without TELEGRAM_BOT_TOKEN.
+    # The 1-minute telegram timer (2026-12-12.8) handles linking
+    # promptly; this stays as a fallback if that timer isn't
+    # installed -- the flock in poll_updates prevents overlap.
     # Exception class only in the log -- never anything token-shaped.
     if not check:
         try:

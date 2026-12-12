@@ -1,11 +1,13 @@
-"""Telegram private-message notifications (2026-12-12.7).
+"""Telegram private-message notifications (2026-12-12.7; 1-minute
+connection checks 2026-12-12.8).
 
 Replaces SMS in the settings gear menu (SMS backend stays dormant).
 Members connect once via a t.me deep link carrying a per-member random
-link code; the poller reads /start <code> updates, stores the chat id,
-and from then on the site can message the member privately: Thursday
-pick reminders (mirroring email) and lock warnings an hour before a
-kickoff window while slots are still open.
+link code; a 1-minute telegram-only timer (poller/telegram_fast.py,
+15-minute poller as fallback) reads /start <code> updates, stores the
+chat id, and from then on the site can message the member privately:
+Thursday pick reminders (mirroring email) and lock warnings an hour
+before a kickoff window while slots are still open.
 
 Config from the environment:
     TELEGRAM_BOT_TOKEN     (BotFather token; never logged)
@@ -17,6 +19,7 @@ All HTTP goes through _api() with a timeout; failures log the exception
 class only, never the token or a URL containing it, and never raise into
 the dashboard or poller.
 """
+import fcntl
 import json
 import logging
 import os
@@ -188,12 +191,52 @@ def _handle_start(con, chat_id, code: str) -> bool:
     return True
 
 
+def _acquire_poll_lock(con):
+    """Single-instance guard for poll_updates (2026-12-12.8).
+
+    The 1-minute telegram timer and the 15-minute poller both call
+    poll_updates; overlapping getUpdates calls would race the stored
+    offset (and Telegram itself 409s a second concurrent getUpdates).
+    Non-blocking flock on a file beside the database: the loser skips
+    this cycle and the winner's offset write stands. Returns the open
+    lock file (close to release), or None when another run holds it.
+    """
+    row = con.execute("PRAGMA database_list").fetchone()
+    db_path = row["file"] if row else ""
+    lock_path = (db_path + ".telegram.lock") if db_path else \
+        os.path.join(os.environ.get("TMPDIR", "/tmp"),
+                     "ravixfs-telegram.lock")
+    try:
+        fh = open(lock_path, "a+")
+    except OSError as exc:
+        log.warning("telegram poll lock unavailable: %s",
+                    type(exc).__name__)
+        return None
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return None
+    return fh
+
+
 def poll_updates(con) -> int:
     """Read pending bot updates (linking, /stop). Returns the number of
     members newly connected. Offset tracked in telegram_state so each
-    update is handled once. Safe no-op without a token."""
+    update is handled once. Safe no-op without a token. Skips (returns
+    0) when another poll_updates run already holds the lock."""
     if not configured():
         return 0
+    lock = _acquire_poll_lock(con)
+    if lock is None:
+        return 0
+    try:
+        return _poll_updates_locked(con)
+    finally:
+        lock.close()  # closing releases the flock
+
+
+def _poll_updates_locked(con) -> int:
     ensure_tables(con)
     row = con.execute(
         "SELECT value FROM telegram_state WHERE key = 'update_offset'"

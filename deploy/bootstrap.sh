@@ -96,13 +96,14 @@ sudo -u "$APP_USER" RAVIXFS_DB="$STAGING_DIR/ravixfs.db" "$STAGING_DIR/venv/bin/
   -c "import sys; sys.path.insert(0, '$STAGING_DIR'); from app.db import init_db; init_db()"
 
 echo "==> staging systemd units"
-for unit in ravixfs-staging.service ravixfs-staging-poll.service ravixfs-staging-poll.timer ravixfs-staging-sync.service ravixfs-staging-sync.timer; do
+for unit in ravixfs-staging.service ravixfs-staging-poll.service ravixfs-staging-poll.timer ravixfs-staging-sync.service ravixfs-staging-sync.timer ravixfs-staging-telegram.service ravixfs-staging-telegram.timer; do
   cp "$APP_DIR/deploy/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
 systemctl enable --now ravixfs-staging.service > /dev/null
 systemctl enable --now ravixfs-staging-poll.timer > /dev/null
 systemctl enable --now ravixfs-staging-sync.timer > /dev/null
+systemctl enable --now ravixfs-staging-telegram.timer > /dev/null
 
 echo "==> backups"
 chmod +x "$APP_DIR/deploy/backup.sh"

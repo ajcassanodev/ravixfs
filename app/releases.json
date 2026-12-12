@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-12",
+  "version": "2026-12-12.8",
+  "title": "Telegram connects in about a minute",
+  "notes": [
+   "Tapping Connect Telegram and hitting Start used to wait for the site's 15-minute check-in cycle before the welcome message arrived. A lightweight Telegram-only check now runs every minute, so you're connected within about a minute. Reminders and lock warnings keep their existing schedule"
+  ]
+ },
+ {
+  "date": "2026-12-12",
   "version": "2026-12-12.7",
   "title": "Telegram messages replace text reminders",
   "notes": [
