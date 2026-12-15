@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-12-15",
+  "version": "2026-12-15.3",
+  "title": "Bot replies in seconds, not a minute",
+  "notes": [
+   "Messaging the Telegram bot just got fast. Until now the bot only checked for your messages once a minute, so a reply could take most of that minute to arrive. Now Telegram delivers your message to the site the instant you send it, and the bot answers in a couple of seconds — you'll see it typing while it works out your request",
+   "Everything else is unchanged: same commands, same Confirm tap before any change applies, same reminders, recaps and score alerts. If the instant delivery ever needs to be switched off, the once-a-minute check is still there as the fallback"
+  ]
+ },
+ {
+  "date": "2026-12-15",
   "version": "2026-12-15.2",
   "title": "Manage your picks by messaging the Telegram bot",
   "notes": [

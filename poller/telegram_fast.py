@@ -5,8 +5,10 @@ Runs every minute via ravixfs-staging-telegram.timer so a member who
 taps Connect Telegram -> Start gets the welcome within about a minute
 instead of waiting for the 15-minute data poller, and so score
 alerts land within about a minute of the scoring data updating.
-Does the inbound getUpdates/linking work (app.telegram.poll_updates)
-plus score alerts (app.telegram.run_score_alerts) -- no Tank01
+Does the inbound getUpdates/linking work (app.telegram.poll_updates;
+a no-op when TELEGRAM_INBOUND=webhook, since Telegram pushes updates
+to the site instead and 409s getUpdates) plus score alerts
+(app.telegram.run_score_alerts) -- no Tank01
 calls, no reminders or lock warnings; those stay on the 15-minute
 poller. Safe no-op without TELEGRAM_BOT_TOKEN. Overlap with the
 15-minute poller is guarded by flocks inside both functions, so the

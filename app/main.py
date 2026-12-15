@@ -1,12 +1,14 @@
 """ravixfs - NFL defensive Prime5 league site."""
+import hmac
 import json
+import logging
 import os
 import random
 import secrets
 from datetime import date, datetime, timezone
 from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlunparse
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import Body, FastAPI, Form, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -231,6 +233,10 @@ async def _staging_gate(request: Request, call_next):
         return await call_next(request)
     if path.startswith("/submit/") or path.startswith("/admin/"):
         return await call_next(request)
+    # Telegram webhook (2026-12-15.3): Telegram's servers carry no
+    # pick link; the handler enforces the webhook secret instead.
+    if path == "/telegram/webhook":
+        return await call_next(request)
     token_param = request.query_params.get("token", "")
     if token_param and _staging_token_member(token_param) is not None:
         resp = RedirectResponse(_clean_url_without_token(request) or "/", status_code=303)
@@ -276,6 +282,39 @@ def staging_locked_post(request: Request, pick_link: str = Form(""),
 def staging_unlock_compat(request: Request, next: str = "/"):
     """Old lock URL from the brief shared-key build: send to /locked."""
     return RedirectResponse(f"/locked?next={quote(next or '/', safe='')}", status_code=303)
+
+
+@app.post("/telegram/webhook")
+def telegram_webhook(
+        payload: dict = Body(...),
+        x_telegram_bot_api_secret_token: str = Header(default="")):
+    """Telegram webhook delivery (2026-12-15.3): Telegram pushes each
+    bot update here the instant it happens, replacing the 1-minute
+    getUpdates poll for inbound messages. Security is the
+    secret_token set via setWebhook, echoed by Telegram in the
+    X-Telegram-Bot-Api-Secret-Token header and compared in constant
+    time; no secret configured means the route is disabled (403)
+    and polling remains the inbound path. Handled/ignored updates
+    always return 200 — even on a handler error (logged by class
+    only) — so Telegram doesn't retry-storm; update_id dedupe in
+    handle_update makes any redelivery harmless. Sync handler:
+    FastAPI runs it in the threadpool, so the LLM intent call
+    (8s timeout) never blocks the event loop."""
+    secret = _telegram.webhook_secret()
+    if not secret or not hmac.compare_digest(
+            x_telegram_bot_api_secret_token or "", secret):
+        return JSONResponse({"ok": False}, status_code=403)
+    con = _db.connect()
+    try:
+        _telegram.handle_update(con, payload)
+    except _telegram.TelegramBlocked:
+        pass  # member blocked the bot; send paths mark them off
+    except Exception as exc:
+        logging.getLogger("ravixfs.telegram").warning(
+            "telegram webhook handling failed: %s", type(exc).__name__)
+    finally:
+        con.close()
+    return JSONResponse({"ok": True})
 
 
 @app.on_event("startup")

@@ -58,6 +58,8 @@ class BotBase(unittest.TestCase):
                 return True
             if method == "editMessageReplyMarkup":
                 return True
+            if method == "sendChatAction":
+                return True
             raise AssertionError(method)
 
         env = mock.patch.dict(os.environ, ENV)
@@ -127,15 +129,21 @@ class BotBase(unittest.TestCase):
             "SELECT player_id FROM weekly_picks WHERE member_id = ? "
             "AND season = ? AND week = ?", (mid, SEASON, WEEK))}
 
+    def _next_id(self):
+        self._uid = getattr(self, "_uid", 0) + 1
+        return self._uid
+
     def message(self, text, chat_id=555):
-        self.updates = [{"update_id": 1, "message": {
+        self.updates = [{"update_id": self._next_id(), "message": {
             "text": text, "chat": {"id": chat_id}}}]
         _tg.poll_updates(self.con)
 
     def tap(self, data, chat_id=555):
-        self.updates = [{"update_id": 2, "callback_query": {
-            "id": "cb1", "data": data,
-            "message": {"message_id": 7, "chat": {"id": chat_id}}}}]
+        self.updates = [{"update_id": self._next_id(),
+                         "callback_query": {
+                             "id": "cb1", "data": data,
+                             "message": {"message_id": 7,
+                                         "chat": {"id": chat_id}}}}]
         _tg.poll_updates(self.con)
 
     def last_text(self):

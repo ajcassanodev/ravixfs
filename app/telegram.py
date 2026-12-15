@@ -1,12 +1,17 @@
 """Telegram private messages (2026-12-12.7; 1-minute connection
 checks 2026-12-12.8; window recap delivery 2026-12-12.10; score
-alerts 2026-12-12.11; picks bot 2026-12-15.2).
+alerts 2026-12-12.11; picks bot 2026-12-15.2; webhook delivery
+2026-12-15.3).
 
 Replaces SMS in the settings gear menu (SMS backend stays dormant).
 Members connect once via a t.me deep link carrying a per-member random
-link code; a 1-minute telegram-only timer (poller/telegram_fast.py,
-15-minute poller as fallback) reads /start <code> updates, stores the
-chat id, and from then on the site can message the member privately:
+link code; inbound updates arrive by webhook (Telegram pushes to
+POST /telegram/webhook the instant a message lands) or, as fallback,
+a 1-minute telegram-only timer (poller/telegram_fast.py, 15-minute
+poller behind it) polling getUpdates. Either path funnels into
+handle_update(), so behavior is identical; update_id dedupe in
+telegram_state makes redelivery harmless. From connection on, the
+site can message the member privately:
 Thursday pick reminders (mirroring email), lock warnings an hour
 before a kickoff window while slots are still open, their
 personal MY RECAP + Vix line after each kickoff window closes
@@ -25,6 +30,18 @@ without an explicit Confirm tap on an inline keyboard. See the
 Config from the environment:
     TELEGRAM_BOT_TOKEN     (BotFather token; never logged)
     TELEGRAM_BOT_USERNAME  (bot username, with or without @)
+    TELEGRAM_INBOUND       "webhook" or "poll" (default poll).
+                           Telegram forbids getUpdates while a
+                           webhook is set (409), so in webhook mode
+                           poll_updates is a no-op; score alerts and
+                           other outbound sends still run.
+    TELEGRAM_WEBHOOK_SECRET  secret_token Telegram echoes back in
+                           the X-Telegram-Bot-Api-Secret-Token header;
+                           the webhook route rejects anything else.
+                           Unset disables the route (polling only).
+    TELEGRAM_WEBHOOK_BASE_URL  public base for setWebhook
+                           (default https://staging.ravixfs.com).
+                           Setup: poller/telegram_webhook_setup.py.
 
 Safe no-op when unset, same pattern as Tank01/email: no token means no
 polling and no sends; no username means the settings section hides.
@@ -88,6 +105,24 @@ def bot_username() -> str:
 
 def configured() -> bool:
     return bool(bot_token())
+
+
+def inbound_mode() -> str:
+    """Inbound delivery mode: "webhook" (Telegram pushes updates to
+    POST /telegram/webhook) or "poll" (getUpdates on the timers,
+    the default and the fallback)."""
+    mode = (os.environ.get("TELEGRAM_INBOUND") or "").strip().lower()
+    return "webhook" if mode == "webhook" else "poll"
+
+
+def webhook_secret() -> str:
+    return (os.environ.get("TELEGRAM_WEBHOOK_SECRET") or "").strip()
+
+
+def webhook_url() -> str:
+    base = (os.environ.get("TELEGRAM_WEBHOOK_BASE_URL")
+            or "https://staging.ravixfs.com").strip().rstrip("/")
+    return base + "/telegram/webhook"
 
 
 def ensure_tables(con) -> None:
@@ -286,9 +321,12 @@ def poll_updates(con) -> int:
     """Read pending bot updates (linking, /stop, picks-bot messages
     and Confirm/Cancel taps). Returns the number of members newly
     connected. Offset tracked in telegram_state so each update is
-    handled once. Safe no-op without a token. Skips (returns 0) when
+    handled once. Safe no-op without a token, and a no-op in webhook
+    mode (Telegram 409s getUpdates while a webhook is set; inbound
+    arrives via POST /telegram/webhook instead — outbound reminders,
+    recaps and score alerts are unaffected). Skips (returns 0) when
     another poll_updates run already holds the lock."""
-    if not configured():
+    if not configured() or inbound_mode() == "webhook":
         return 0
     lock = _acquire_poll_lock(con)
     if lock is None:
@@ -314,46 +352,13 @@ def _poll_updates_locked(con) -> int:
     for upd in updates:
         try:
             offset = max(offset, int(upd.get("update_id", 0)) + 1)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, AttributeError):
             continue
         # One bad update must never break the rest of the cycle
         # (linking, reminders, recaps and alerts share this poller).
         try:
-            if upd.get("callback_query"):
-                _handle_callback(con, upd["callback_query"])
-                continue
-            msg = upd.get("message") or {}
-            text = (msg.get("text") or "").strip()
-            chat_id = (msg.get("chat") or {}).get("id")
-            if not chat_id or not text:
-                continue
-            parts = text.split()
-            command = parts[0].split("@")[0].lower()
-            if command == "/start":
-                if _handle_start(con, chat_id,
-                                 parts[1] if len(parts) > 1 else ""):
-                    connected += 1
-            elif command == "/stop":
-                member = con.execute(
-                    "SELECT id FROM members WHERE telegram_chat_id = ?",
-                    (str(chat_id),)).fetchone()
-                if member:
-                    con.execute(
-                        "UPDATE members SET telegram_opt_in = 0 "
-                        "WHERE id = ?", (member["id"],))
-                    con.commit()
-                    try:
-                        send_message(
-                            chat_id,
-                            "Paused. Turn Telegram messages back on in "
-                            "the site's gear menu any time.")
-                    except TelegramBlocked:
-                        mark_disconnected(con, member["id"])
-                        con.commit()
-            elif command.startswith("/"):
-                _bot_reply(con, chat_id, BOT_HELP)
-            else:
-                _handle_bot_message(con, chat_id, text)
+            if handle_update(con, upd):
+                connected += 1
         except TelegramBlocked:
             pass  # member blocked the bot; send paths mark them off
         except Exception as exc:
@@ -365,6 +370,120 @@ def _poll_updates_locked(con) -> int:
         (str(offset),))
     con.commit()
     return connected
+
+
+def _claim_update(con, update_id) -> bool:
+    """Idempotency claim (2026-12-15.3): True the first time an
+    update_id is seen, False on redelivery. Telegram may deliver a
+    webhook update more than once (and getUpdates can overlap a
+    webhook switch), so the highest processed id is kept in
+    telegram_state and anything at or below it is skipped. The
+    claim is written before handling: a handler crash must not make
+    Telegram redeliver into a double-apply. Updates without a
+    usable id are processed unclaimed."""
+    try:
+        uid = int(update_id)
+    except (TypeError, ValueError):
+        return True
+    ensure_tables(con)
+    cur = con.execute(
+        "INSERT INTO telegram_state (key, value) "
+        "VALUES ('last_update_id', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value "
+        "WHERE CAST(telegram_state.value AS INTEGER) "
+        "< CAST(excluded.value AS INTEGER)",
+        (str(uid),))
+    con.commit()
+    return cur.rowcount > 0
+
+
+def handle_update(con, update) -> bool:
+    """Handle one Telegram update (message or callback_query).
+    Shared by the webhook route and getUpdates polling so behavior
+    is identical either way. Returns True when a member was newly
+    connected (/start with a valid code). Duplicate update_ids are
+    skipped. May raise on unexpected errors — callers decide: the
+    poller logs and moves on, the webhook route logs and still
+    returns 200 so Telegram doesn't retry-storm."""
+    if not isinstance(update, dict):
+        return False
+    if not _claim_update(con, update.get("update_id")):
+        return False
+    ensure_tables(con)
+    if update.get("callback_query"):
+        _handle_callback(con, update["callback_query"])
+        return False
+    msg = update.get("message") or {}
+    text = (msg.get("text") or "").strip()
+    chat_id = (msg.get("chat") or {}).get("id")
+    if not chat_id or not text:
+        return False
+    parts = text.split()
+    command = parts[0].split("@")[0].lower()
+    if command == "/start":
+        return _handle_start(con, chat_id,
+                             parts[1] if len(parts) > 1 else "")
+    if command == "/stop":
+        member = con.execute(
+            "SELECT id FROM members WHERE telegram_chat_id = ?",
+            (str(chat_id),)).fetchone()
+        if member:
+            con.execute(
+                "UPDATE members SET telegram_opt_in = 0 "
+                "WHERE id = ?", (member["id"],))
+            con.commit()
+            try:
+                send_message(
+                    chat_id,
+                    "Paused. Turn Telegram messages back on in "
+                    "the site's gear menu any time.")
+            except TelegramBlocked:
+                mark_disconnected(con, member["id"])
+                con.commit()
+        return False
+    if command.startswith("/"):
+        _bot_reply(con, chat_id, BOT_HELP)
+        return False
+    _handle_bot_message(con, chat_id, text)
+    return False
+
+
+# ------------------------------------------------------- webhook admin
+# Used by poller/telegram_webhook_setup.py on the server. The secret
+# travels only in the setWebhook payload; nothing here logs it.
+
+def set_webhook() -> bool:
+    """Point Telegram at our webhook route with the env secret.
+    Pending updates are kept (drop_pending_updates=False) so nothing
+    sent during the switch is lost. True on success."""
+    secret = webhook_secret()
+    if not configured() or not secret:
+        return False
+    result = _api("setWebhook", {
+        "url": webhook_url(),
+        "secret_token": secret,
+        "allowed_updates": ["message", "callback_query"],
+        "drop_pending_updates": False,
+        "max_connections": 10,
+    })
+    return result is True
+
+
+def delete_webhook() -> bool:
+    """Remove the webhook, reverting inbound to getUpdates polling.
+    Pending updates are kept for the poller to pick up."""
+    if not configured():
+        return False
+    result = _api("deleteWebhook", {"drop_pending_updates": False})
+    return result is True
+
+
+def webhook_info():
+    """getWebhookInfo result dict, or None on failure. Contains no
+    token or secret — safe to print."""
+    if not configured():
+        return None
+    return _api("getWebhookInfo", {})
 
 
 def _pick_count(con, member_id: int, season: int, week: int) -> int:
@@ -1060,6 +1179,14 @@ confidently. Never guess a player name the member did not state.
 fix spelling. The member context lists their current picks."""
 
 
+def _send_typing(chat_id) -> None:
+    """Best-effort typing indicator; never blocks the reply."""
+    try:
+        _api("sendChatAction", {"chat_id": chat_id, "action": "typing"})
+    except TelegramBlocked:
+        pass
+
+
 def _bot_reply(con, chat_id, text, reply_markup=None) -> None:
     """Best-effort bot reply; a blocked bot marks the member off."""
     try:
@@ -1499,6 +1626,9 @@ def _handle_bot_message(con, chat_id, text, now=None) -> None:
         else:
             _bot_reply(con, chat_id, BOT_NO_AI)
         return
+    # "typing…" while the model interprets — with webhook delivery
+    # the reply lands in seconds, and this covers the gap.
+    _send_typing(chat_id)
     intent = _parse_intent_llm(text, ctx)
     if intent is None:
         # LLM down or unparseable: still answer plain questions.
