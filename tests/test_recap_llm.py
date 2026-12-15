@@ -99,9 +99,12 @@ class TestLlmWriter(unittest.TestCase):
         self.con = sqlite3.connect(":memory:")
         self.con.row_factory = sqlite3.Row
         self._env = {k: os.environ.get(k)
-                     for k in ("MODEL_API_KEY", "RECAP_MODEL")}
+                     for k in ("MODEL_API_KEY", "RECAP_MODEL",
+                           "MODEL_PROVIDER", "MODEL_API_BASE")}
         os.environ["MODEL_API_KEY"] = "test-key"
         os.environ.pop("RECAP_MODEL", None)
+        os.environ.pop("MODEL_PROVIDER", None)
+        os.environ.pop("MODEL_API_BASE", None)
         _recap._backoff_until = 0.0
 
     def tearDown(self):
@@ -126,7 +129,7 @@ class TestLlmWriter(unittest.TestCase):
         self.assertEqual(urlopen.call_count, 1)
         row = self.con.execute(
             "SELECT model, text FROM recap_cache").fetchone()
-        self.assertEqual(row["model"], "muse-ember-1.1")
+        self.assertEqual(row["model"], "gpt-6-luna")
         self.assertEqual(row["text"], LLM_TEXT)
 
     def test_usage_counter_records_calls_and_tokens(self):
@@ -148,12 +151,15 @@ class TestLlmWriter(unittest.TestCase):
 
         self._write(_facts(), capture)
         self.assertEqual(seen["url"],
-                         "https://api.meta.ai/v1/chat/completions")
+                         "https://api.openai.com/v1/chat/completions")
         self.assertEqual(seen["auth"], "Bearer test-key")
         self.assertLessEqual(seen["timeout"], 10)
         payload = seen["payload"]
-        self.assertEqual(payload["model"], "muse-ember-1.1")
-        self.assertEqual(payload["max_tokens"], 300)
+        self.assertEqual(payload["model"], "gpt-6-luna")
+        self.assertEqual(payload["max_completion_tokens"], 300)
+        self.assertEqual(payload["reasoning_effort"], "none")
+        self.assertNotIn("max_tokens", payload)
+        self.assertNotIn("temperature", payload)
         system, user = (m["content"] for m in payload["messages"])
         self.assertIn("Never invent NFL", system)
         self.assertIn("no exclamation marks", system)
@@ -165,7 +171,7 @@ class TestLlmWriter(unittest.TestCase):
         self.assertNotIn("101.1", user)
 
     def test_model_env_override(self):
-        os.environ["RECAP_MODEL"] = "muse-spark-1.3"
+        os.environ["RECAP_MODEL"] = "gpt-6.1-terra"
         seen = {}
 
         def capture(req, timeout=None):
@@ -174,7 +180,26 @@ class TestLlmWriter(unittest.TestCase):
             return _ok()
 
         self._write(_facts(), capture)
-        self.assertEqual(seen["model"], "muse-spark-1.3")
+        self.assertEqual(seen["model"], "gpt-6.1-terra")
+
+    def test_meta_provider_preset(self):
+        # Switching back to Meta is env only (2026-12-15.1).
+        os.environ["MODEL_PROVIDER"] = "meta"
+        seen = {}
+
+        def capture(req, timeout=None):
+            seen["url"] = req.full_url
+            seen["payload"] = json.loads(req.data.decode("utf-8"))
+            return _ok()
+
+        self._write(_facts(), capture)
+        self.assertEqual(seen["url"],
+                         "https://api.meta.ai/v1/chat/completions")
+        payload = seen["payload"]
+        self.assertEqual(payload["model"], "muse-ember-1.1")
+        self.assertEqual(payload["max_tokens"], 300)
+        self.assertEqual(payload["temperature"], 0.7)
+        self.assertNotIn("reasoning_effort", payload)
 
     def test_output_cleaned_to_one_paragraph(self):
         messy = ('  "Ponder led the window with five tackles!\n\n'

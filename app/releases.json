@@ -1,5 +1,14 @@
 [
  {
+  "date": "2026-12-15",
+  "version": "2026-12-15.1",
+  "title": "Recap writer switches to OpenAI",
+  "notes": [
+   "MY RECAP and Vix's line were built to be written by an AI model, but the provider's billing never cleared, so the composed fallback has been writing them. The writer now points at OpenAI (GPT-6 Luna) by default, with the provider, model and endpoint all switchable in the server settings — going back is a settings change, not a rebuild",
+   "Nothing else changes: same grounding rules (only the names and numbers from your actual window), same cache, and the composed fallback still covers any outage"
+  ]
+ },
+ {
   "date": "2026-12-12",
   "version": "2026-12-12.11",
   "title": "Score alerts in Telegram",

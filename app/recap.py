@@ -10,11 +10,16 @@ the paragraph.
 
 Two writers sit behind the seam:
 
-- The Muse writer (2026-12-12.3): when MODEL_API_KEY is set in the
-  server env, the facts go to Meta's Model API (Chat Completions
-  shape, muse-ember-1.1 unless RECAP_MODEL overrides) under a system
-  prompt that fixes the voice and hard grounding rules — only the
-  names and numbers in the facts, nothing invented. Successful text
+- The LLM writer (2026-12-12.3; provider switch 2026-12-15.1):
+  when MODEL_API_KEY is set in the server env, the facts go to a
+  Chat Completions API under a system prompt that fixes the voice
+  and hard grounding rules — only the names and numbers in the
+  facts, nothing invented. MODEL_PROVIDER picks the preset:
+  "openai" (default; api.openai.com, gpt-6-luna) or "meta"
+  (api.meta.ai, muse-ember-1.1 — parked Dec 15, 2026 while Meta
+  billing is blocked). RECAP_MODEL overrides the model and
+  MODEL_API_BASE the endpoint base, so switching providers is env
+  only. Successful text
   is cached in recap_cache keyed by (season, week, window, member)
   with a hash of the story facts, so the 60s dashboard poll never
   re-calls the API and a corrected score (changed hash) regenerates.
@@ -45,8 +50,20 @@ from datetime import datetime, timezone
 
 log = logging.getLogger("ravixfs.recap")
 
-_API_URL = "https://api.meta.ai/v1/chat/completions"
-_DEFAULT_MODEL = "muse-ember-1.1"
+# Provider presets (2026-12-15.1). Both speak Chat Completions;
+# they differ in endpoint, default model, and which sampling
+# fields they accept. OpenAI's current models reject max_tokens
+# and non-default temperature, and Luna is a reasoning model, so
+# it gets max_completion_tokens with reasoning_effort "none" —
+# a recap paragraph needs no chain of thought, and reasoning
+# tokens would eat the output budget.
+_PROVIDERS = {
+    "openai": {"base": "https://api.openai.com/v1",
+               "model": "gpt-6-luna"},
+    "meta": {"base": "https://api.meta.ai/v1",
+             "model": "muse-ember-1.1"},
+}
+_DEFAULT_PROVIDER = "openai"
 _TIMEOUT = 8  # seconds; single attempt, never block the dashboard
 _BACKOFF_SECONDS = 300
 _backoff_until = 0.0  # time.monotonic() deadline after a failed call
@@ -78,7 +95,7 @@ def write_recap(facts: dict, con=None) -> str:
 
 
 def write_vix(facts: dict, con=None) -> str:
-    """Vix's line for the current window: Ember when the key works,
+    """Vix's line for the current window: the LLM when the key works,
     the composed voice otherwise. Never raises — the dashboard must
     render even if the model, key or cache misbehaves."""
     key = os.environ.get("MODEL_API_KEY", "").strip()
@@ -173,8 +190,20 @@ misstate it.
 yourself CPU Smart; you are Vix."""
 
 
+def _provider() -> str:
+    name = os.environ.get("MODEL_PROVIDER", "").strip().lower()
+    return name if name in _PROVIDERS else _DEFAULT_PROVIDER
+
+
 def _model() -> str:
-    return os.environ.get("RECAP_MODEL", "").strip() or _DEFAULT_MODEL
+    return (os.environ.get("RECAP_MODEL", "").strip()
+            or _PROVIDERS[_provider()]["model"])
+
+
+def _api_url() -> str:
+    base = (os.environ.get("MODEL_API_BASE", "").strip().rstrip("/")
+            or _PROVIDERS[_provider()]["base"])
+    return base + "/chat/completions"
 
 
 def _prompt_facts(facts: dict) -> dict:
@@ -268,7 +297,7 @@ def _llm_recap(facts: dict, con, key: str) -> str:
 
 
 def _llm_text(facts: dict, con, key: str, kind: str) -> str:
-    """Cached Ember text for kind='recap'|'vix'. Composed fallback
+    """Cached LLM text for kind='recap'|'vix'. Composed fallback
     when there is no cache identity or during backoff; raises on API
     failure so the caller can back off and compose."""
     compose = compose_vix if kind == "vix" else compose_recap
@@ -334,11 +363,15 @@ def _call_api(key: str, model: str, facts: dict, kind: str = "recap"):
                  prompt_facts, indent=1, sort_keys=True,
                  default=str)},
         ],
-        "max_tokens": max_tokens,
-        "temperature": 0.7,
     }
+    if _provider() == "meta":
+        payload["max_tokens"] = max_tokens
+        payload["temperature"] = 0.7
+    else:
+        payload["max_completion_tokens"] = max_tokens
+        payload["reasoning_effort"] = "none"
     req = urllib.request.Request(
-        _API_URL,
+        _api_url(),
         data=json.dumps(payload).encode("utf-8"),
         headers={"Authorization": f"Bearer {key}",
                  "Content-Type": "application/json",
@@ -908,7 +941,7 @@ def _record_text(record) -> str:
 
 def compose_vix(facts: dict) -> str:
     """Vix's composed line: dry, confident, a little smug, grounded
-    in the same facts the Ember prompt gets. Deterministic per
+    in the same facts the LLM prompt gets. Deterministic per
     facts['seed']; seeded variety across windows/members."""
     rng = random.Random(facts.get("seed") or "vix")
     mine = float(facts.get("member_week_points") or 0)

@@ -1213,8 +1213,9 @@ def _ensure_news_posts(con, season: int, week: int, entries, member_lines):
 # hides entirely when nothing has completed yet (Week 1 pre-Thursday).
 #
 # The writer lives in app/recap.py behind write_recap(facts, con):
-# facts in, paragraph out. Since 2026-12-12.3 the writer is Muse
-# (Meta Model API) when MODEL_API_KEY is set, with the v1 composition
+# facts in, paragraph out. Since 2026-12-12.3 the writer is an LLM
+# (MODEL_PROVIDER preset, OpenAI default since 2026-12-15.1) when
+# MODEL_API_KEY is set, with the v1 composition
 # engine as the permanent fallback; LLM text is cached in recap_cache
 # per season+week+window+member against a hash of the story facts, so
 # the 60s poll never re-calls the API and a corrected score refreshes
