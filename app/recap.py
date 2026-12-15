@@ -345,6 +345,63 @@ def _llm_text(facts: dict, con, key: str, kind: str) -> str:
     return text
 
 
+def model_configured() -> bool:
+    """True when a model API key is set (any provider preset)."""
+    return bool(os.environ.get("MODEL_API_KEY", "").strip())
+
+
+def _chat_payload(model: str, system: str, user: str,
+                  max_tokens: int) -> dict:
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+    }
+    if _provider() == "meta":
+        payload["max_tokens"] = max_tokens
+        payload["temperature"] = 0.7
+    else:
+        payload["max_completion_tokens"] = max_tokens
+        payload["reasoning_effort"] = "none"
+    return payload
+
+
+def _post_chat(key: str, payload: dict) -> dict:
+    """One Chat Completions POST. Returns the decoded response.
+    Raises on HTTP/timeout/bad JSON. Never logs key material."""
+    req = urllib.request.Request(
+        _api_url(),
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization": f"Bearer {key}",
+                 "Content-Type": "application/json",
+                 "User-Agent": "ravixfs-recap/1.0"},
+        method="POST")
+    with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def llm_chat(system: str, user: str, max_tokens: int = 300):
+    """Shared one-shot chat call for other features (Telegram picks
+    bot, 2026-12-15.2) on the same provider config as the recap
+    writer. Returns the raw reply text, or None when no key is
+    configured. Raises on API failure — callers catch, log the
+    exception class only, and fall back. Single attempt, 8s timeout.
+    """
+    key = os.environ.get("MODEL_API_KEY", "").strip()
+    if not key:
+        return None
+    data = _post_chat(key, _chat_payload(_model(), system, user,
+                                         max_tokens))
+    choices = data.get("choices") or []
+    content = ((choices[0].get("message") or {}).get("content")
+               if choices else None)
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("empty or unusable model response")
+    return content
+
+
 def _call_api(key: str, model: str, facts: dict, kind: str = "recap"):
     """One Chat Completions call. Returns (text, usage dict).
     Raises on any HTTP, timeout, or malformed-response failure."""
@@ -354,31 +411,10 @@ def _call_api(key: str, model: str, facts: dict, kind: str = "recap"):
     else:
         system, prompt_facts = _SYSTEM_PROMPT, _prompt_facts(facts)
         max_tokens = 300
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user",
-             "content": "Facts:\n" + json.dumps(
-                 prompt_facts, indent=1, sort_keys=True,
-                 default=str)},
-        ],
-    }
-    if _provider() == "meta":
-        payload["max_tokens"] = max_tokens
-        payload["temperature"] = 0.7
-    else:
-        payload["max_completion_tokens"] = max_tokens
-        payload["reasoning_effort"] = "none"
-    req = urllib.request.Request(
-        _api_url(),
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Authorization": f"Bearer {key}",
-                 "Content-Type": "application/json",
-                 "User-Agent": "ravixfs-recap/1.0"},
-        method="POST")
-    with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    user = "Facts:\n" + json.dumps(prompt_facts, indent=1,
+                                   sort_keys=True, default=str)
+    data = _post_chat(key, _chat_payload(model, system, user,
+                                         max_tokens))
     choices = data.get("choices") or []
     content = ((choices[0].get("message") or {}).get("content")
                if choices else None)

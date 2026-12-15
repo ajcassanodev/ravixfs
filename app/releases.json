@@ -1,6 +1,16 @@
 [
  {
   "date": "2026-12-15",
+  "version": "2026-12-15.2",
+  "title": "Manage your picks by messaging the Telegram bot",
+  "notes": [
+   "Connected Telegram members can now run their lineup from the chat: message the bot in plain words — 'add Boye Mafe', 'swap Rousseau for Parsons', 'drop Watt', 'who do I have', 'am I beating Vix' — and it answers or lines up the change. Replies land within about a minute",
+   "Nothing ever applies on its own. Every add, drop, swap or live sub comes back showing the exact change and your resulting lineup, with Confirm and Cancel buttons. The change only happens on your Confirm tap, it's re-checked against the lock and your pick cap at that moment, and an unconfirmed request expires on its own",
+   "The bot warns you in the confirmation when a player you're adding is listed inactive or on bye, asks which player you mean when a name is ambiguous instead of guessing, and only takes orders from your connected Telegram account. Live subs by message follow the same rules as the site: same kickoff window, two per week"
+  ]
+ },
+ {
+  "date": "2026-12-15",
   "version": "2026-12-15.1",
   "title": "Recap writer switches to OpenAI",
   "notes": [

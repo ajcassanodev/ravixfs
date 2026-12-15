@@ -22,6 +22,7 @@ from . import audit as _audit
 from . import bonus as _bonus
 from . import recap as _recap
 from . import telegram as _telegram
+from . import pick_actions as _pick_actions
 from . import vs_cpu as _vs_cpu
 from shared import identity as _identity
 
@@ -3592,69 +3593,10 @@ def _log_sub_event(con, m, season, week, event, out_pid="", in_pid="",
     except Exception:
         pass
 
-def _sub_game_live(con, prow, season, week, states):
-    """(is_live, clock_label) for a player's game right now.
-
-    ESPN state wins when the feed has the game; otherwise fall back to
-    the kickoff window (started, less than 4 hours ago), like /live.
-    """
-    game = _gamestate.player_game(prow["team"], states) if states else None
-    if game is not None:
-        if game["state"] == "in":
-            return True, _gamestate.live_label(game)
-        return False, None
-    ko = _db.player_kickoff(con, prow["player_id"], season, week)
-    if not ko:
-        return False, None
-    kdt = datetime.fromisoformat(ko)
-    if kdt.tzinfo is None:
-        kdt = kdt.replace(tzinfo=timezone.utc)
-    from datetime import timedelta
-    now = datetime.now(timezone.utc)
-    return (kdt <= now < kdt + timedelta(hours=4)), None
-
-
-def _validate_sub(con, m, season, week, out_pid, in_pid, states):
-    """Validate a proposed sub. Returns (err, info); err is None on success.
-
-    info: {out_row, in_row, label, out_stats, in_stats, out_pts, in_pts,
-    subs_left}. Used by the confirm page (display) and by apply
-    (authoritative re-check at write time).
-    """
-    subs = scoring.week_subs(con, m["id"], season, week)
-    if len(subs) >= scoring.MAX_SUBS:
-        return "You've used both subs this week", None
-    stints = scoring.member_week_stints(con, m["id"], season, week)
-    active = {s["player_id"]: s for s in stints if s["active"]}
-    seen = {s["player_id"] for s in stints}
-    out_stint = active.get(out_pid)
-    if out_stint is None:
-        return "That player isn't in your active lineup", None
-    if in_pid in seen:
-        return "That player is already in (or was in) your lineup this week", None
-    in_row = con.execute(
-        "SELECT * FROM players WHERE player_id = ? "
-        "AND position_group IN ('DB','DL','LB')", (in_pid,)).fetchone()
-    if not in_row:
-        return "Replacement player not found", None
-    out_row = con.execute(
-        "SELECT * FROM players WHERE player_id = ?", (out_pid,)).fetchone()
-    ko_out = _db.player_kickoff(con, out_pid, season, week)
-    ko_in = _db.player_kickoff(con, in_pid, season, week)
-    if not ko_out or not ko_in or ko_out != ko_in:
-        return "The replacement must come from the same kickoff window", None
-    live_out, label = _sub_game_live(con, out_row, season, week, states)
-    live_in, _ = _sub_game_live(con, in_row, season, week, states)
-    if not (live_out and live_in):
-        return "Subs are only allowed while the game is live", None
-    _, out_stats = scoring.player_week_points(con, out_pid, season, week)
-    in_pts, in_stats = scoring.player_week_points(con, in_pid, season, week)
-    return None, {
-        "out_row": out_row, "in_row": in_row, "label": label,
-        "out_stats": out_stats, "in_stats": in_stats,
-        "out_pts": out_stint["points"], "in_pts": in_pts,
-        "subs_left": scoring.MAX_SUBS - len(subs),
-    }
+# Sub validation/apply live in app/pick_actions.py (2026-12-15.2),
+# shared with the Telegram picks bot. Aliases keep existing callers.
+_sub_game_live = _pick_actions.sub_game_live
+_validate_sub = _pick_actions.validate_sub
 
 
 def _sub_member_or_404(con, token):
@@ -3775,7 +3717,8 @@ def sub_apply(token: str, out: str = Form(""), inn: str = Form("")):
     season = _db.current_season(con)
     week = _db.current_pick_week(con, season)
     states = _gamestate.fetch_states(week, con)
-    err, info = _validate_sub(con, m, season, week, out, inn, states)
+    err, info = _pick_actions.apply_sub(con, m, season, week, out, inn,
+                                        states)
     if err:
         _log_sub_event(con, m, season, week, "rejected", out_pid=out,
                        in_pid=inn, detail=err)
@@ -3783,30 +3726,6 @@ def sub_apply(token: str, out: str = Form(""), inn: str = Form("")):
         from urllib.parse import quote
         return RedirectResponse(f"/dashboard?suberr={quote(err)}",
                                 status_code=303)
-    con.execute(
-        "INSERT INTO weekly_subs (member_id, season, week, out_player_id, "
-        "in_player_id, subbed_at, game_label, out_stats, in_stats) "
-        "VALUES (?,?,?,?,?,?,?,?,?)",
-        (m["id"], season, week, out, inn, _db.utcnow_iso(), info["label"],
-         json.dumps(info["out_stats"]), json.dumps(info["in_stats"])))
-    sub_id = con.execute("SELECT last_insert_rowid()").fetchone()[0]
-    con.execute(
-        "INSERT INTO sub_events (member_id, season, week, event, "
-        "out_player_id, in_player_id, detail, created_at) "
-        "VALUES (?,?,?,'applied',?,?,?,?)",
-        (m["id"], season, week, out, inn, "", _db.utcnow_iso()))
-    # Audit: live sub pair, linked to the weekly_subs row.
-    _audit.log(con, season, week, "pick_subbed_out", "live_sub",
-               member_id=m["id"], player_id=out,
-               source_feed="member", actor=str(m["id"]),
-               detail={"sub_row": sub_id, "in_player_id": inn,
-                       "game_label": info["label"]})
-    _audit.log(con, season, week, "pick_subbed", "live_sub",
-               member_id=m["id"], player_id=inn,
-               source_feed="member", actor=str(m["id"]),
-               detail={"sub_row": sub_id, "out_player_id": out,
-                       "game_label": info["label"]})
-    con.commit()
     con.close()
     return RedirectResponse("/dashboard?subbed=1", status_code=303)
 
@@ -4432,51 +4351,13 @@ def projections_pick(request: Request, token: str = Form(""),
         raise HTTPException(404, "account deactivated")
     season = _db.current_season(con)
     week = _db.current_pick_week(con, season)
-    prow = con.execute(
-        "SELECT * FROM players WHERE player_id = ? "
-        "AND position_group IN ('DB','DL','LB')", (player_id,)).fetchone()
-    err = None
-    if not prow:
-        err = "player not found"
-    else:
-        existing = con.execute(
-            "SELECT player_id, is_bonus FROM weekly_picks WHERE member_id=? AND season=? AND week=?",
-            (m["id"], season, week)).fetchall()
-        have = {r["player_id"] for r in existing}
-        base_count = sum(1 for r in existing if not (r["is_bonus"] or 0))
-        cap = _bonus.cap_for(con, m["id"], season, week)
-        if prow["player_id"] in have:
-            err = f"{prow['name']} is already one of your picks"
-        elif len(have) >= cap:
-            err = (f"you already have {cap} picks (remove one first)"
-                   if cap > scoring.WEEKLY_PICKS else
-                   f"you already have {scoring.WEEKLY_PICKS} picks (remove one first)")
-        else:
-            ko = _db.player_kickoff(con, prow["player_id"], season, week)
-            if ko and _ko_started(ko):
-                err = f"{prow['name']}'s game already started"
-    if err:
-        con.close()
-        return _proj_redirect(token, sort, dir, pos, q, notice="err:" + err)
-    # A pick beyond the 5 base slots spends a bonus grant (Week 10+).
-    is_bonus = 1 if base_count >= scoring.WEEKLY_PICKS else 0
-    if is_bonus and _bonus.consume_grant(con, m["id"], season, week) is None:
-        con.close()
-        return _proj_redirect(token, sort, dir, pos, q,
-                              notice="err:no bonus slot open for this pick")
-    con.execute(
-        "INSERT INTO weekly_picks (member_id, player_id, season, week, submitted_at, is_bonus) "
-        "VALUES (?,?,?,?,?,?)",
-        (m["id"], prow["player_id"], season, week, _db.utcnow_iso(), is_bonus))
-    # Audit: member pick (best-effort; the pick itself already committed below).
-    _audit.log(con, season, week, "pick_submitted", "member_pick",
-               member_id=m["id"], player_id=prow["player_id"],
-               source_feed="member", actor=str(m["id"]),
-               detail={"source": "manual"})
-    con.commit()
+    # Validation + write shared with the Telegram bot (pick_actions).
+    err, info = _pick_actions.add_pick(con, m, season, week, player_id)
     con.close()
+    if err:
+        return _proj_redirect(token, sort, dir, pos, q, notice="err:" + err)
     return _proj_redirect(token, sort, dir, pos, q,
-                          notice="ok:picked " + prow["name"])
+                          notice="ok:picked " + info["prow"]["name"])
 
 
 @app.post("/projections/unpick", response_class=HTMLResponse)
@@ -4495,35 +4376,17 @@ def projections_unpick(request: Request, token: str = Form(""),
         raise HTTPException(404, "account deactivated")
     season = _db.current_season(con)
     week = _db.current_pick_week(con, season)
-    row = con.execute(
-        "SELECT wp.player_id, wp.is_bonus, p.name FROM weekly_picks wp "
-        "JOIN players p ON p.player_id = wp.player_id "
-        "WHERE wp.member_id=? AND wp.season=? AND wp.week=? AND wp.player_id=?",
-        (m["id"], season, week, player_id)).fetchone()
-    if not row:
-        con.close()
-        return _proj_redirect(token, sort, dir, pos, q)
-    ko = _db.player_kickoff(con, player_id, season, week)
-    if ko and _ko_started(ko):
-        con.close()
-        return _proj_redirect(token, sort, dir, pos, q,
-                              notice="err:game already started -- pick is locked in")
-    con.execute(
-        "DELETE FROM weekly_picks WHERE member_id=? AND season=? AND week=? AND player_id=?",
-        (m["id"], season, week, player_id))
-    if row["is_bonus"]:
-        # Unpicking a bonus pick frees its grant for another bonus pick.
-        _bonus.free_grant(con, m["id"], season, week)
-    # Audit: pre-kickoff removal. The app has no atomic edit endpoint,
-    # so a member "edit" is a remove + submit pair in this log.
-    _audit.log(con, season, week, "pick_removed", "member_unpick",
-               member_id=m["id"], player_id=player_id,
-               source_feed="member", actor=str(m["id"]),
-               detail={"name": row["name"]})
-    con.commit()
+    err, info = _pick_actions.drop_pick(con, m, season, week, player_id)
     con.close()
+    if err:
+        # Unknown pick was a silent no-op before the extraction; keep
+        # the locked-game notice, swallow the rest.
+        if "locked" in err:
+            return _proj_redirect(token, sort, dir, pos, q,
+                                  notice="err:" + err)
+        return _proj_redirect(token, sort, dir, pos, q)
     return _proj_redirect(token, sort, dir, pos, q,
-                          notice="ok:removed " + row["name"])
+                          notice="ok:removed " + info["row"]["name"])
 
 
 @app.post("/submit/{token}/gamble")

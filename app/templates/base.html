@@ -56,7 +56,7 @@
           <div class="settings-telegram" id="settingsTelegram">
             <div id="telegramConnect" {% if settings_telegram_connected %}hidden{% endif %}>
               <div class="settings-label">Telegram messages</div>
-              <div class="settings-desc">Private messages for open picks and lock warnings. One tap to connect, no phone number needed.</div>
+              <div class="settings-desc">Private messages for open picks and lock warnings — and you can manage your picks by messaging the bot. One tap to connect, no phone number needed.</div>
               <a class="telegram-connect" id="telegramConnectBtn" href="{{ settings_telegram_url }}" target="_blank" rel="noopener">Connect Telegram</a>
               <div class="settings-desc">Opens Telegram — tap <b>Start</b> once and you're connected.</div>
             </div>
@@ -65,7 +65,7 @@
                 <div class="settings-row">
                   <div>
                     <div class="settings-label">Telegram messages <span class="telegram-connected-tag">· Connected</span></div>
-                    <div class="settings-desc">Recaps after each window, lock warnings, and score alerts.</div>
+                    <div class="settings-desc">Recaps after each window, lock warnings, and score alerts. Message the bot to add, drop or swap picks — every change asks for your Confirm tap first.</div>
                   </div>
                   <button type="button" class="switch{% if settings_telegram_opt_in %} on{% endif %}" role="switch" aria-checked="{% if settings_telegram_opt_in %}true{% else %}false{% endif %}" aria-label="Telegram messages" data-settings-switch="telegram_opt_in"><span class="knob"></span></button>
                   <input type="hidden" name="telegram_opt_in" value="{% if settings_telegram_opt_in %}1{% else %}0{% endif %}">

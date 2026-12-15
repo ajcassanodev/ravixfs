@@ -1,6 +1,6 @@
-"""Telegram private-message notifications (2026-12-12.7; 1-minute
-connection checks 2026-12-12.8; window recap delivery 2026-12-12.10;
-score alerts 2026-12-12.11).
+"""Telegram private messages (2026-12-12.7; 1-minute connection
+checks 2026-12-12.8; window recap delivery 2026-12-12.10; score
+alerts 2026-12-12.11; picks bot 2026-12-15.2).
 
 Replaces SMS in the settings gear menu (SMS backend stays dormant).
 Members connect once via a t.me deep link carrying a per-member random
@@ -14,6 +14,14 @@ personal MY RECAP + Vix line after each kickoff window closes
 one of their picks scores (three tiers: off / big plays / every
 score, big plays by default).
 
+Since 2026-12-15.2 the bot also takes orders: a linked member can
+message in plain words ("swap Rousseau for Parsons", "who do I
+have") and the AI interprets the intent into structured JSON, but
+deterministic code resolves names, validates against the same rules
+as the web (app/pick_actions.py), and nothing state-changing applies
+without an explicit Confirm tap on an inline keyboard. See the
+"picks bot" section at the bottom of this module.
+
 Config from the environment:
     TELEGRAM_BOT_TOKEN     (BotFather token; never logged)
     TELEGRAM_BOT_USERNAME  (bot username, with or without @)
@@ -24,15 +32,32 @@ All HTTP goes through _api() with a timeout; failures log the exception
 class only, never the token or a URL containing it, and never raise into
 the dashboard or poller.
 """
+import difflib
 import fcntl
 import json
 import logging
 import os
+import re
 import secrets
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+
+try:
+    from . import bonus as _bonus
+    from . import db as _db
+    from . import gamestate as _gamestate
+    from . import pick_actions as _pick_actions
+    from . import recap as _recap
+    from . import scoring as _scoring
+except ImportError:  # top-level import (tests)
+    import bonus as _bonus
+    import db as _db
+    import gamestate as _gamestate
+    import pick_actions as _pick_actions
+    import recap as _recap
+    import scoring as _scoring
 
 log = logging.getLogger("ravixfs.telegram")
 ET = ZoneInfo("America/New_York")
@@ -40,7 +65,10 @@ ET = ZoneInfo("America/New_York")
 PICKS_NEEDED = 5
 WELCOME = ("You're connected to Prime5 Alerts. I'll message you here "
            "when picks are open, a lock is coming, a window recap "
-           "lands, or one of your picks scores.")
+           "lands, or one of your picks scores. You can also message "
+           "me to manage your picks — try \"who do I have\" or "
+           "\"swap Rousseau for Parsons\". Nothing changes without "
+           "your Confirm tap.")
 TEST_MESSAGE = ("Prime5 Alerts test — you're connected. I'll message "
                 "you here when picks are open, a lock is coming, a "
                 "window recap lands, or one of your picks scores.")
@@ -100,6 +128,13 @@ def ensure_tables(con) -> None:
         "sent_at TEXT NOT NULL, "
         "PRIMARY KEY (season, week, window_key, member_id))")
     con.execute(
+        "CREATE TABLE IF NOT EXISTS telegram_pending_actions ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "member_id INTEGER NOT NULL REFERENCES members(id), "
+        "chat_id TEXT NOT NULL, action TEXT NOT NULL, "
+        "status TEXT NOT NULL DEFAULT 'pending', "
+        "created_at TEXT NOT NULL, expires_at TEXT NOT NULL)")
+    con.execute(
         "CREATE TABLE IF NOT EXISTS telegram_score_alerts ("
         "member_id INTEGER NOT NULL REFERENCES members(id), "
         "event_id INTEGER NOT NULL, sent_at TEXT NOT NULL, "
@@ -139,14 +174,17 @@ def _api(method: str, payload: dict):
     return data.get("result")
 
 
-def send_message(chat_id, text: str) -> bool:
+def send_message(chat_id, text: str, reply_markup=None) -> bool:
     """Send one private message. True on success, False when
     unconfigured/failed. Raises TelegramBlocked if the member blocked
     the bot."""
     if not chat_id or not configured():
         return False
-    result = _api("sendMessage", {"chat_id": chat_id, "text": text,
-                                  "disable_web_page_preview": True})
+    payload = {"chat_id": chat_id, "text": text,
+               "disable_web_page_preview": True}
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    result = _api("sendMessage", payload)
     return result is not None
 
 
@@ -245,10 +283,11 @@ def _acquire_poll_lock(con, suffix=".telegram.lock"):
 
 
 def poll_updates(con) -> int:
-    """Read pending bot updates (linking, /stop). Returns the number of
-    members newly connected. Offset tracked in telegram_state so each
-    update is handled once. Safe no-op without a token. Skips (returns
-    0) when another poll_updates run already holds the lock."""
+    """Read pending bot updates (linking, /stop, picks-bot messages
+    and Confirm/Cancel taps). Returns the number of members newly
+    connected. Offset tracked in telegram_state so each update is
+    handled once. Safe no-op without a token. Skips (returns 0) when
+    another poll_updates run already holds the lock."""
     if not configured():
         return 0
     lock = _acquire_poll_lock(con)
@@ -266,8 +305,9 @@ def _poll_updates_locked(con) -> int:
         "SELECT value FROM telegram_state WHERE key = 'update_offset'"
     ).fetchone()
     offset = int(row["value"]) if row and row["value"] else 0
-    updates = _api("getUpdates", {"offset": offset, "timeout": 0,
-                                  "allowed_updates": ["message"]})
+    updates = _api("getUpdates", {
+        "offset": offset, "timeout": 0,
+        "allowed_updates": ["message", "callback_query"]})
     if not updates:
         return 0
     connected = 0
@@ -276,32 +316,49 @@ def _poll_updates_locked(con) -> int:
             offset = max(offset, int(upd.get("update_id", 0)) + 1)
         except (TypeError, ValueError):
             continue
-        msg = upd.get("message") or {}
-        text = (msg.get("text") or "").strip()
-        chat_id = (msg.get("chat") or {}).get("id")
-        if not chat_id or not text:
-            continue
-        parts = text.split()
-        command = parts[0].split("@")[0].lower()
-        if command == "/start":
-            if _handle_start(con, chat_id, parts[1] if len(parts) > 1 else ""):
-                connected += 1
-        elif command == "/stop":
-            member = con.execute(
-                "SELECT id FROM members WHERE telegram_chat_id = ?",
-                (str(chat_id),)).fetchone()
-            if member:
-                con.execute(
-                    "UPDATE members SET telegram_opt_in = 0 WHERE id = ?",
-                    (member["id"],))
-                con.commit()
-                try:
-                    send_message(chat_id, "Paused. Turn Telegram messages "
-                                          "back on in the site's gear menu "
-                                          "any time.")
-                except TelegramBlocked:
-                    mark_disconnected(con, member["id"])
+        # One bad update must never break the rest of the cycle
+        # (linking, reminders, recaps and alerts share this poller).
+        try:
+            if upd.get("callback_query"):
+                _handle_callback(con, upd["callback_query"])
+                continue
+            msg = upd.get("message") or {}
+            text = (msg.get("text") or "").strip()
+            chat_id = (msg.get("chat") or {}).get("id")
+            if not chat_id or not text:
+                continue
+            parts = text.split()
+            command = parts[0].split("@")[0].lower()
+            if command == "/start":
+                if _handle_start(con, chat_id,
+                                 parts[1] if len(parts) > 1 else ""):
+                    connected += 1
+            elif command == "/stop":
+                member = con.execute(
+                    "SELECT id FROM members WHERE telegram_chat_id = ?",
+                    (str(chat_id),)).fetchone()
+                if member:
+                    con.execute(
+                        "UPDATE members SET telegram_opt_in = 0 "
+                        "WHERE id = ?", (member["id"],))
                     con.commit()
+                    try:
+                        send_message(
+                            chat_id,
+                            "Paused. Turn Telegram messages back on in "
+                            "the site's gear menu any time.")
+                    except TelegramBlocked:
+                        mark_disconnected(con, member["id"])
+                        con.commit()
+            elif command.startswith("/"):
+                _bot_reply(con, chat_id, BOT_HELP)
+            else:
+                _handle_bot_message(con, chat_id, text)
+        except TelegramBlocked:
+            pass  # member blocked the bot; send paths mark them off
+        except Exception as exc:
+            log.warning("telegram update handling failed: %s",
+                        type(exc).__name__)
     con.execute(
         "INSERT INTO telegram_state (key, value) VALUES ('update_offset', ?) "
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -672,7 +729,7 @@ def _leg1_crossing_group(con, _bonus, member_id, season, week, stints,
     bonus-only stats (solo tackles / passes defended) have no
     scoring events, so they never flag here — the recap covers them.
     """
-    challenge = _bonus.challenge_for(con, season, week)
+    challenge = _bonus.draw_challenge(con, season, week)
     if not challenge:
         return None
     kind, threshold = challenge["kind"], challenge["threshold"]
@@ -937,3 +994,641 @@ def _run_score_alerts_locked(con, season, now_utc) -> int:
             (str(events[-1]["id"]),))
         con.commit()
     return sent
+
+
+# ---------------------------------------------------------- picks bot
+# (2026-12-15.2) Members manage picks by messaging the bot. The LLM
+# only interprets: message + member context in, structured intent
+# JSON out. Deterministic code resolves player names, validates via
+# app/pick_actions.py (the same rules as the web), and every
+# state-changing proposal waits for an explicit Confirm tap.
+# Questions are answered from DB facts with composed text, so numbers
+# are never model-invented. No MODEL_API_KEY: questions still answer,
+# pick changes reply that the AI writer isn't configured.
+
+BOT_HELP = (
+    "I can manage your picks and answer questions. Try:\n"
+    "• who do I have\n"
+    "• add Boye Mafe\n"
+    "• swap Rousseau for Parsons\n"
+    "• drop Watt\n"
+    "• am I beating Vix\n"
+    "• when does Bailey lock\n"
+    "Every change asks for your Confirm tap first. Nothing applies "
+    "on its own.")
+BOT_UNLINKED = (
+    "Hi — to manage picks here, connect first: open the gear menu on "
+    "the Prime5 site and tap Connect Telegram. That link carries "
+    "your personal code.")
+BOT_NO_AI = (
+    "Pick changes by message need the AI writer configured on the "
+    "server, and it isn't right now. I can still answer questions — "
+    "try \"who do I have\" — or make the change on the site.")
+_PENDING_TTL = timedelta(minutes=30)
+_INTENTS = {"add_player", "drop_player", "swap_players", "sub_player",
+            "question", "unknown"}
+
+_BOT_SYSTEM_PROMPT = """\
+You interpret messages to the Ravix Fantasy Sports Telegram bot. \
+Members pick five defensive NFL players each week (plus bonus picks \
+when earned) and can ask the bot to change picks or answer questions. \
+Vix is the computer opponent.
+
+Reply with ONLY a JSON object, no prose, no code fences:
+{"intent": "add_player"|"drop_player"|"swap_players"|"sub_player"|"question"|"unknown",
+ "player_in": "<name as the member stated it, or null>",
+ "player_out": "<name as the member stated it, or null>",
+ "question_kind": "lineup"|"score"|"vs_vix"|"lock"|"slots"|"leg1"|"general"|null}
+
+Rules:
+- add_player: member wants to add/pick/sign one player (player_in).
+- drop_player: member wants to drop/remove/cut one player (player_out).
+- swap_players: replace one pick with another before kickoff. \
+"swap X for Y" and "replace X with Y" both mean X out, Y in.
+- sub_player: a live in-game substitution. "sub X for Y" means X out, \
+Y in; "sub in Y for X" means Y in, X out. Use sub_player only when \
+the member says sub/substitute or the context shows the game is live \
+and they ask to change a player whose game has started.
+- question: anything asking for information. question_kind: lineup \
+(who do I have), score (my points), vs_vix (am I beating Vix), lock \
+(when does a player lock — put the name in player_in), slots (how \
+many picks/slots left), leg1 (bonus challenge status), general \
+(anything else answerable from the context).
+- unknown: greetings, anything off-topic, or anything you cannot map \
+confidently. Never guess a player name the member did not state.
+- Copy player names exactly as stated; do not expand nicknames or \
+fix spelling. The member context lists their current picks."""
+
+
+def _bot_reply(con, chat_id, text, reply_markup=None) -> None:
+    """Best-effort bot reply; a blocked bot marks the member off."""
+    try:
+        send_message(chat_id, text, reply_markup=reply_markup)
+    except TelegramBlocked:
+        member = con.execute(
+            "SELECT id FROM members WHERE telegram_chat_id = ?",
+            (str(chat_id),)).fetchone()
+        if member:
+            mark_disconnected(con, member["id"])
+            con.commit()
+
+
+def _linked_member(con, chat_id):
+    return con.execute(
+        "SELECT * FROM members WHERE telegram_chat_id = ? "
+        "AND telegram_opt_in = 1 AND COALESCE(is_active, 1) = 1",
+        (str(chat_id),)).fetchone()
+
+
+def _fmt_pts(value) -> str:
+    return f"{float(value or 0):.1f}"
+
+
+def _bot_context(con, member, now=None) -> dict:
+    """DB facts for intent parsing and answers: week, cap, active
+    lineup with lock times and points, Leg 1, score vs Vix."""
+    season = _db.current_season(con)
+    week = _db.current_pick_week(con, season)
+    cap = _bonus.cap_for(con, member["id"], season, week)
+    stints = _scoring.member_week_stints(con, member["id"], season, week)
+    picks = []
+    for st in stints:
+        if not st["active"]:
+            continue
+        ko = _db.player_kickoff(con, st["player_id"], season, week)
+        picks.append({
+            "player_id": st["player_id"], "name": st["name"],
+            "team": st["team"], "points": st["points"],
+            "kickoff_utc": ko,
+            "lock": _fmt_lock(ko) if ko else "bye week",
+            "locked": _pick_actions.ko_started(ko, now),
+        })
+    total = round(sum(s["points"] for s in stints), 2)
+    challenge = _bonus.draw_challenge(con, season, week)
+    banked, hit_name, _ = (False, None, 0.0)
+    if challenge:
+        banked, hit_name, _ = _bonus.leg1_banked(
+            con, member["id"], season, week, challenge)
+    smart_id = _bonus._smart_id(con)
+    vix_points = (_bonus.member_base_points(con, smart_id, season, week)
+                  if smart_id else None)
+    return {
+        "season": season, "week": week, "cap": cap,
+        "picks": picks, "slots_open": max(0, cap - len(picks)),
+        "week_points": total,
+        "base_points": _bonus.member_base_points(
+            con, member["id"], season, week),
+        "vix_base_points": vix_points,
+        "leg1_challenge": challenge["label"] if challenge else None,
+        "leg1_banked": banked, "leg1_hit_player": hit_name,
+        "subs_left": max(0, _scoring.MAX_SUBS - len(
+            _scoring.week_subs(con, member["id"], season, week))),
+    }
+
+
+def _lineup_text(ctx, picks=None) -> str:
+    picks = ctx["picks"] if picks is None else picks
+    lines = [f"Week {ctx['week']} — {len(picks)} of {ctx['cap']} "
+             "slots filled:"]
+    if not picks:
+        lines.append("No picks yet.")
+    for p in picks:
+        lines.append(f"• {p['name']} ({p['team']}) — {p['lock']}, "
+                     f"{_fmt_pts(p['points'])} pts")
+    if ctx["slots_open"] and picks is ctx["picks"]:
+        lines.append(f"{ctx['slots_open']} slot"
+                     f"{'s' if ctx['slots_open'] != 1 else ''} open.")
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------- name resolving
+
+def _norm_name(name: str) -> str:
+    name = re.sub(r"[^a-z0-9 ]", " ", (name or "").lower())
+    return " ".join(name.split())
+
+
+def _resolve_name(con, stated: str):
+    """Stated name -> (row, candidates). Exact full name wins; then a
+    unique last name; then a unique fuzzy full-name match. Anything
+    ambiguous returns candidates for the bot to ask about — it never
+    guesses."""
+    stated = (stated or "").strip()
+    if not stated:
+        return None, []
+    rows = con.execute(
+        "SELECT * FROM players WHERE position_group IN ('DB','DL','LB')"
+    ).fetchall()
+    want = _norm_name(stated)
+    exact = [r for r in rows if _norm_name(r["name"]) == want]
+    if len(exact) == 1:
+        return exact[0], []
+    if len(exact) > 1:
+        return None, exact
+    last = want.split()[-1] if want else ""
+    by_last = [r for r in rows
+               if _norm_name(r["name"]).split()[-1:] == [last]]
+    if len(by_last) == 1:
+        return by_last[0], []
+    if len(by_last) > 1 and len(want.split()) == 1:
+        return None, by_last
+    scored = sorted(
+        ((difflib.SequenceMatcher(None, want, _norm_name(r["name"]))
+          .ratio(), r) for r in rows),
+        key=lambda t: -t[0])
+    if scored and scored[0][0] >= 0.82:
+        top = scored[0][0]
+        near = [r for score, r in scored if score >= top - 0.03]
+        if len(near) == 1:
+            return near[0], []
+        return None, near[:5]
+    return None, []
+
+
+def _ask_which(chat_id, con, stated, candidates, verb_phrase):
+    names = " or ".join(
+        f"{r['name']} ({r['team']}, {r['position']})"
+        for r in candidates[:5])
+    _bot_reply(con, chat_id,
+               f"Which {stated} do you mean — {names}? "
+               f"Reply with the full name, like \"{verb_phrase} "
+               f"{candidates[0]['name']}\".")
+
+
+# --------------------------------------------------------- intent parse
+
+def _parse_intent_llm(text: str, ctx: dict):
+    """LLM intent JSON, or None on any failure. The model interprets
+    only; names come back as stated and are resolved in code."""
+    facts = {k: ctx[k] for k in
+             ("week", "cap", "slots_open", "week_points",
+              "leg1_challenge", "leg1_banked", "subs_left")}
+    facts["picks"] = [{"name": p["name"], "team": p["team"],
+                       "lock": p["lock"], "locked": p["locked"],
+                       "points": p["points"]} for p in ctx["picks"]]
+    user = ("Member context:\n" + json.dumps(facts, indent=1) +
+            "\n\nMessage:\n" + text)
+    try:
+        raw = _recap.llm_chat(_BOT_SYSTEM_PROMPT, user, max_tokens=200)
+    except Exception as exc:
+        log.warning("telegram bot intent parse failed: %s",
+                    type(exc).__name__)
+        return None
+    if not raw:
+        return None
+    raw = raw.strip()
+    if raw.startswith("```"):
+        raw = re.sub(r"^```(?:json)?|```$", "", raw).strip()
+    try:
+        intent = json.loads(raw)
+    except (ValueError, TypeError):
+        log.warning("telegram bot intent parse failed: bad JSON")
+        return None
+    if not isinstance(intent, dict) \
+            or intent.get("intent") not in _INTENTS:
+        return None
+    return intent
+
+
+_QUESTION_PATTERNS = [
+    ("vs_vix", r"\b(vix|beating|winning|ahead)\b"),
+    ("leg1", r"\b(leg ?1|bonus|challenge)\b"),
+    ("slots", r"\b(slots?|how many (picks|left)|open)\b"),
+    ("score", r"\b(score|points|how am i doing)\b"),
+    ("lineup", r"\b(who do i have|my (picks|lineup|team)|lineup)\b"),
+]
+
+
+def _parse_question_deterministic(text: str):
+    """Keyword question routing for when the LLM is unavailable."""
+    low = text.lower()
+    m = re.search(r"when does (.+?) lock", low)
+    if m:
+        return {"intent": "question", "question_kind": "lock",
+                "player_in": m.group(1).strip(), "player_out": None}
+    for kind, pattern in _QUESTION_PATTERNS:
+        if re.search(pattern, low):
+            return {"intent": "question", "question_kind": kind,
+                    "player_in": None, "player_out": None}
+    return None
+
+
+# -------------------------------------------------------------- answers
+
+def _answer_question(con, member, ctx, intent) -> str:
+    kind = intent.get("question_kind") or "general"
+    if kind == "lineup":
+        return _lineup_text(ctx)
+    if kind == "score":
+        return (f"Week {ctx['week']}: {_fmt_pts(ctx['week_points'])} "
+                f"points so far.\n" + _lineup_text(ctx))
+    if kind == "vs_vix":
+        if ctx["vix_base_points"] is None:
+            return "Vix hasn't fielded a lineup this week yet."
+        mine, hers = ctx["base_points"], ctx["vix_base_points"]
+        if mine > hers:
+            lead = f"You're ahead of Vix {_fmt_pts(mine)} to {_fmt_pts(hers)}"
+        elif mine < hers:
+            lead = f"Vix leads {_fmt_pts(hers)} to {_fmt_pts(mine)}"
+        else:
+            lead = f"Tied with Vix at {_fmt_pts(mine)}"
+        leg = ("Leg 1 is banked, so beating her earns the bonus pick."
+               if ctx["leg1_banked"] else
+               "Leg 1 isn't banked yet, so the duel doesn't pay "
+               "until it is.")
+        return f"{lead} on base picks. {leg}"
+    if kind == "slots":
+        return (f"{len(ctx['picks'])} of {ctx['cap']} slots filled, "
+                f"{ctx['slots_open']} open. Subs left this week: "
+                f"{ctx['subs_left']}.")
+    if kind == "leg1":
+        if not ctx["leg1_challenge"]:
+            return "No Leg 1 challenge this week."
+        if ctx["leg1_banked"]:
+            return (f"Leg 1 banked — {ctx['leg1_hit_player']} cleared "
+                    f"\"{ctx['leg1_challenge']}\". Beating Vix now "
+                    "earns the second bonus pick.")
+        return (f"Leg 1 is \"{ctx['leg1_challenge']}\" and it isn't "
+                "banked yet. One of your base picks has to clear it.")
+    if kind == "lock":
+        stated = intent.get("player_in") or ""
+        row, candidates = _resolve_name(con, stated)
+        if candidates:
+            names = " or ".join(
+                f"{r['name']} ({r['team']})" for r in candidates[:5])
+            return f"Which {stated} — {names}?"
+        if not row:
+            return f"I can't find a defensive player named {stated}."
+        ko = _db.player_kickoff(con, row["player_id"], ctx["season"],
+                                ctx["week"])
+        if not ko:
+            return f"{row['name']} is on bye in Week {ctx['week']}."
+        state = "already locked" if _pick_actions.ko_started(ko) \
+            else "locks"
+        return f"{row['name']} {state} {_fmt_lock(ko)}."
+    return BOT_HELP
+
+
+# ------------------------------------------------------------ proposals
+
+def _player_warnings(con, ctx, row) -> list:
+    """Known-status warnings from existing data only (no new feeds):
+    roster status chip and bye week."""
+    warnings = []
+    chip = _scoring.status_chip(row["status"])
+    if chip["kind"] != "ok":
+        warnings.append(f"Heads up: {row['name']} is listed as "
+                        f"{chip['label']} — he may not play.")
+    ko = _db.player_kickoff(con, row["player_id"], ctx["season"],
+                            ctx["week"])
+    if not ko:
+        warnings.append(f"Heads up: {row['name']} is on bye in "
+                        f"Week {ctx['week']} and would score 0.")
+    return warnings
+
+
+def _resulting_picks(ctx, action, in_row=None, out_pid=None,
+                     in_lock=""):
+    picks = [dict(p) for p in ctx["picks"]]
+    if out_pid:
+        picks = [p for p in picks if p["player_id"] != out_pid]
+    if in_row is not None:
+        picks.append({"player_id": in_row["player_id"],
+                      "name": in_row["name"], "team": in_row["team"],
+                      "points": 0.0, "lock": in_lock, "locked": False,
+                      "kickoff_utc": None})
+    return picks
+
+
+def _propose(con, member, chat_id, ctx, action: dict, headline: str,
+             warnings: list, lock_iso, now=None) -> None:
+    """Store a pending action and send the Confirm/Cancel keyboard.
+    The action applies only on the member's Confirm tap, after
+    re-validation; it expires at the earlier of 30 minutes and the
+    relevant lock."""
+    now = now or datetime.now(timezone.utc)
+    expires = now + _PENDING_TTL
+    if lock_iso:
+        lock_dt = datetime.fromisoformat(lock_iso)
+        if lock_dt.tzinfo is None:
+            lock_dt = lock_dt.replace(tzinfo=timezone.utc)
+        if now < lock_dt < expires:
+            expires = lock_dt
+    action = dict(action, season=ctx["season"], week=ctx["week"])
+    cur = con.execute(
+        "INSERT INTO telegram_pending_actions (member_id, chat_id, "
+        "action, status, created_at, expires_at) "
+        "VALUES (?,?,?,'pending',?,?)",
+        (member["id"], str(chat_id), json.dumps(action),
+         now.isoformat(), expires.isoformat()))
+    con.commit()
+    pending_id = cur.lastrowid
+    lines = [headline] + warnings
+    lines.append("Tap Confirm to apply. Nothing changes until you do.")
+    keyboard = {"inline_keyboard": [[
+        {"text": "Confirm", "callback_data": f"bot:confirm:{pending_id}"},
+        {"text": "Cancel", "callback_data": f"bot:cancel:{pending_id}"},
+    ]]}
+    _bot_reply(con, chat_id, "\n".join(lines), reply_markup=keyboard)
+
+
+def _validate_proposal(con, member, ctx, action, now=None):
+    """Dry-run validation for a proposal. Returns (err, info,
+    headline, warnings, lock_iso). Apply re-validates for real."""
+    season, week = ctx["season"], ctx["week"]
+    kind = action["kind"]
+    if kind == "add":
+        err, info = _pick_actions.validate_add(
+            con, member, season, week, action["in_id"], now)
+        if err:
+            return err, None, None, [], None
+        row = info["prow"]
+        lock = _fmt_lock(info["kickoff"]) if info["kickoff"] else "bye"
+        headline = (f"Add {row['name']} ({row['team']}, "
+                    f"{row['position']}) — locks {lock}. That fills "
+                    f"slot {len(ctx['picks']) + 1} of {ctx['cap']}.\n"
+                    + _lineup_text(ctx, _resulting_picks(
+                        ctx, action, row, in_lock=lock)))
+        return None, info, headline, _player_warnings(con, ctx, row), \
+            info["kickoff"]
+    if kind == "drop":
+        err, info = _pick_actions.validate_drop(
+            con, member, season, week, action["out_id"], now)
+        if err:
+            return err, None, None, [], None
+        row = info["row"]
+        headline = (f"Drop {row['name']} ({row['team']}). That opens "
+                    f"a slot ({len(ctx['picks']) - 1} of {ctx['cap']} "
+                    "filled).\n"
+                    + _lineup_text(ctx, _resulting_picks(
+                        ctx, action, out_pid=action["out_id"])))
+        return None, info, headline, [], info["kickoff"]
+    if kind == "swap":
+        err, info = _pick_actions.validate_swap(
+            con, member, season, week, action["out_id"],
+            action["in_id"], now)
+        if err:
+            return err, None, None, [], None
+        out_row, in_row = info["out_row"], info["in_row"]
+        lock = _fmt_lock(info["in_kickoff"]) if info["in_kickoff"] \
+            else "bye"
+        headline = (f"Swap {out_row['name']} ({out_row['team']}) out, "
+                    f"{in_row['name']} ({in_row['team']}, "
+                    f"{in_row['position']}) in — locks {lock}.\n"
+                    + _lineup_text(ctx, _resulting_picks(
+                        ctx, action, in_row, action["out_id"],
+                        in_lock=lock)))
+        locks = [k for k in (info["out_kickoff"], info["in_kickoff"])
+                 if k]
+        return None, info, headline, \
+            _player_warnings(con, ctx, in_row), \
+            min(locks) if locks else None
+    if kind == "sub":
+        states = _gamestate.fetch_states(week, con)
+        err, info = _pick_actions.validate_sub(
+            con, member, season, week, action["out_id"],
+            action["in_id"], states, now)
+        if err:
+            return err, None, None, [], None
+        out_row, in_row = info["out_row"], info["in_row"]
+        headline = (
+            f"Live sub: {out_row['name']} out (keeps his banked "
+            f"{_fmt_pts(info['out_pts'])} pts), {in_row['name']} "
+            f"({in_row['team']}) in from now. Subs can't be undone. "
+            f"You have {info['subs_left']} sub"
+            f"{'s' if info['subs_left'] != 1 else ''} left this week.")
+        return None, info, headline, \
+            _player_warnings(con, ctx, in_row), None
+    return "unknown action", None, None, [], None
+
+
+def _apply_action(con, member, action, now=None):
+    """Apply a confirmed action through the shared web validation.
+    Returns (err, summary)."""
+    season, week = action["season"], action["week"]
+    kind = action["kind"]
+    if kind == "add":
+        err, info = _pick_actions.add_pick(
+            con, member, season, week, action["in_id"],
+            source="telegram", now=now)
+        if err:
+            return err, None
+        return None, f"Done. {info['prow']['name']} is in."
+    if kind == "drop":
+        err, info = _pick_actions.drop_pick(
+            con, member, season, week, action["out_id"],
+            source="telegram", now=now)
+        if err:
+            return err, None
+        return None, f"Done. {info['row']['name']} is dropped."
+    if kind == "swap":
+        err, info = _pick_actions.swap_picks(
+            con, member, season, week, action["out_id"],
+            action["in_id"], source="telegram", now=now)
+        if err:
+            return err, None
+        return None, (f"Done. {info['out_row']['name']} out, "
+                      f"{info['in_row']['name']} in.")
+    if kind == "sub":
+        states = _gamestate.fetch_states(week, con)
+        err, info = _pick_actions.apply_sub(
+            con, member, season, week, action["out_id"],
+            action["in_id"], states, source="telegram", now=now)
+        if err:
+            return err, None
+        return None, (f"Done. {info['out_row']['name']} out with "
+                      f"{_fmt_pts(info['out_pts'])} banked, "
+                      f"{info['in_row']['name']} in.")
+    return "unknown action", None
+
+
+# --------------------------------------------------------- message flow
+
+def _handle_bot_message(con, chat_id, text, now=None) -> None:
+    ensure_tables(con)
+    member = _linked_member(con, chat_id)
+    if not member:
+        _bot_reply(con, chat_id, BOT_UNLINKED)
+        return
+    ctx = _bot_context(con, member, now)
+    if not _recap.model_configured():
+        intent = _parse_question_deterministic(text)
+        if intent:
+            _bot_reply(con, chat_id,
+                       _answer_question(con, member, ctx, intent))
+        else:
+            _bot_reply(con, chat_id, BOT_NO_AI)
+        return
+    intent = _parse_intent_llm(text, ctx)
+    if intent is None:
+        # LLM down or unparseable: still answer plain questions.
+        fallback = _parse_question_deterministic(text)
+        if fallback:
+            _bot_reply(con, chat_id,
+                       _answer_question(con, member, ctx, fallback))
+        else:
+            _bot_reply(con, chat_id,
+                       "I couldn't read that one. Try \"add Boye "
+                       "Mafe\", \"swap Rousseau for Parsons\", or "
+                       "\"who do I have\" — or make the change on "
+                       "the site.")
+        return
+    kind = intent["intent"]
+    if kind == "question":
+        _bot_reply(con, chat_id,
+                   _answer_question(con, member, ctx, intent))
+        return
+    if kind == "unknown":
+        _bot_reply(con, chat_id, BOT_HELP)
+        return
+    # State-changing intents: resolve names in code, never guess.
+    action = {"kind": {"add_player": "add", "drop_player": "drop",
+                       "swap_players": "swap",
+                       "sub_player": "sub"}[kind]}
+    verb = {"add": "add", "drop": "drop", "swap": "swap",
+            "sub": "sub"}[action["kind"]]
+    for field, key in (("player_in", "in_id"), ("player_out", "out_id")):
+        stated = intent.get(field)
+        needed = (action["kind"] in ("swap", "sub")
+                  or (action["kind"] == "add" and field == "player_in")
+                  or (action["kind"] == "drop"
+                      and field == "player_out"))
+        if not needed:
+            continue
+        if not stated:
+            _bot_reply(con, chat_id,
+                       "I need a player name for that. " + BOT_HELP)
+            return
+        row, candidates = _resolve_name(con, stated)
+        if candidates:
+            _ask_which(chat_id, con, stated, candidates, verb)
+            return
+        if not row:
+            _bot_reply(con, chat_id,
+                       f"I can't find a defensive player named "
+                       f"{stated}. Check the spelling, or browse the "
+                       "projections page on the site.")
+            return
+        action[key] = row["player_id"]
+    err, info, headline, warnings, lock_iso = _validate_proposal(
+        con, member, ctx, action, now)
+    if err:
+        _bot_reply(con, chat_id, f"Can't do that: {err}.")
+        return
+    _propose(con, member, chat_id, ctx, action, headline, warnings,
+             lock_iso, now)
+
+
+def _handle_callback(con, cb, now=None) -> None:
+    """Confirm/Cancel tap. Consumes the pending row exactly once,
+    re-validates at tap time, and reports the result."""
+    ensure_tables(con)
+    cb_id = cb.get("id")
+    data = cb.get("data") or ""
+    msg = cb.get("message") or {}
+    chat_id = (msg.get("chat") or {}).get("id")
+    message_id = msg.get("message_id")
+
+    def answer(text=""):
+        if cb_id:
+            _api("answerCallbackQuery",
+                 {"callback_query_id": cb_id, "text": text})
+
+    m = re.fullmatch(r"bot:(confirm|cancel):(\d+)", data)
+    if not m or not chat_id:
+        answer()
+        return
+    decision, pending_id = m.group(1), int(m.group(2))
+    member = _linked_member(con, chat_id)
+    row = con.execute(
+        "SELECT * FROM telegram_pending_actions WHERE id = ?",
+        (pending_id,)).fetchone()
+    if not member or not row or row["member_id"] != member["id"] \
+            or str(row["chat_id"]) != str(chat_id):
+        answer("That request isn't yours to confirm.")
+        return
+    # Consume once: a double-tap (or a tap after cancel) finds the
+    # row already claimed and applies nothing.
+    cur = con.execute(
+        "UPDATE telegram_pending_actions SET status = 'consumed' "
+        "WHERE id = ? AND status = 'pending'", (pending_id,))
+    con.commit()
+    if cur.rowcount == 0:
+        answer("Already handled.")
+        return
+    if message_id:
+        _api("editMessageReplyMarkup",
+             {"chat_id": chat_id, "message_id": message_id,
+              "reply_markup": {"inline_keyboard": []}})
+    if decision == "cancel":
+        answer("Cancelled.")
+        _bot_reply(con, chat_id, "Cancelled. No change made.")
+        return
+    now = now or datetime.now(timezone.utc)
+    expires = datetime.fromisoformat(row["expires_at"])
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if now > expires:
+        answer("Expired.")
+        _bot_reply(con, chat_id,
+                   "That confirmation expired, so nothing was "
+                   "applied. Send the request again if you still "
+                   "want it.")
+        return
+    try:
+        action = json.loads(row["action"])
+    except (ValueError, TypeError):
+        answer()
+        _bot_reply(con, chat_id,
+                   "Something went wrong reading that request. "
+                   "Nothing was applied.")
+        return
+    err, summary = _apply_action(con, member, action, now)
+    if err:
+        answer("Not applied.")
+        _bot_reply(con, chat_id,
+                   f"Not applied: {err}. Nothing changed.")
+        return
+    answer("Done.")
+    ctx = _bot_context(con, member, now)
+    _bot_reply(con, chat_id, summary + "\n" + _lineup_text(ctx))
