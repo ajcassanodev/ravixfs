@@ -32,6 +32,10 @@ from datetime import datetime, timedelta, timezone
 
 SMART_NAME = "Vix"
 
+# No opt-in (Adam, Dec 16, 2026): every member has a record vs Vix,
+# counted from Week 10 — when the tracker began — for everyone alike.
+RECORD_START_WEEK = 10
+
 
 def closed_record_week(con, season, through_week):
     """Last week whose result counts in the vs-CPU record.
@@ -166,9 +170,9 @@ def member_vs_cpu(con, member_id, season, through_week,
                 "results": {}, "record": "—", "ties": 0,
                 "streak_label": "—", "streak_kind": None, "record_line": None}
     is_smart = row["name"] == SMART_NAME
-    opt_in_week = row["vs_cpu_opt_in_week"]
-    if is_smart or opt_in_week is None:
-        return {"opted_in": False, "opt_in_week": opt_in_week,
+    opt_in_week = RECORD_START_WEEK
+    if is_smart:
+        return {"opted_in": False, "opt_in_week": None,
                 "is_smart": is_smart, "results": {}, "record": "—",
                 "ties": 0, "streak_label": "—", "streak_kind": None,
                 "record_line": None}

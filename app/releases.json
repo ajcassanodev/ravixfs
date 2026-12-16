@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-16",
+  "version": "2026-12-16.6",
+  "title": "Everyone has a record vs Vix — no opt-in",
+  "notes": [
+   "The vs-Vix record no longer needs opting in. Every member's record counts from Week 10, when the tracker began, and shows on standings for all"
+  ]
+ },
+ {
+  "date": "2026-12-16",
   "version": "2026-12-16.5",
   "title": "Standings record column says vs Vix",
   "notes": [

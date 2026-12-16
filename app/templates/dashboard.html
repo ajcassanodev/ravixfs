@@ -33,7 +33,7 @@
   <div class="status-strip" id="dash-rankcard">
     <div class="status-main">
       <div class="status-line"><span id="dash-rank">#{{ rank or "–" }}</span> · <span id="dash-totalv" data-v="{{ total or 0 }}">{{ "%.1f"|format(total or 0) }}</span> pts{% if vs_cpu and vs_cpu.opted_in %} · <span id="dash-vs">vs Vix {{ vs_cpu.record|replace("-", "–") }}{% if vs_cpu.ties %}–{{ vs_cpu.ties }}{% endif %}{% if vs_cpu.streak_label and vs_cpu.streak_label != "—" %} {{ vs_cpu.streak_label }}{% endif %}</span>{% else %}<span id="dash-vs" hidden></span>{% endif %}</div>
-      <div class="status-sub" id="dash-gap">{% if rank == 1 %}Leading the league{% elif gap and gap > 0 %}{{ "%.1f"|format(gap) }} behind {{ leader_name }}{% else %}Tied at the top{% endif %}{% if vs_cpu and vs_cpu.opted_in %} · vs Vix recording since Week {{ vs_cpu.opt_in_week }}{% elif vs_cpu and vs_cpu.is_smart %} · House benchmark — no record of its own{% else %} · <form method="post" action="/submit/{{ token }}/vs-cpu-opt-in" class="strip-optin-form"><button type="submit" class="strip-optin">Track my record vs Vix</button></form>{% endif %}</div>
+      <div class="status-sub" id="dash-gap">{% if rank == 1 %}Leading the league{% elif gap and gap > 0 %}{{ "%.1f"|format(gap) }} behind {{ leader_name }}{% else %}Tied at the top{% endif %}{% if vs_cpu and vs_cpu.opted_in %} · vs Vix recording since Week {{ vs_cpu.opt_in_week }}{% elif vs_cpu and vs_cpu.is_smart %} · House benchmark — no record of its own{% endif %}</div>
     </div>
     <div class="status-right">
       <div class="dash-live{% if not week_live %} idle{% endif %}" id="dash-livebadge">{% if week_live %}<span class="live-dot"></span>{% endif %}WEEK {{ week }}{% if week_live %} · LIVE{% endif %}</div>
@@ -473,9 +473,7 @@
       } else if (vs.is_smart) {
         ghtml = esc(gt) + ' · House benchmark — no record of its own';
       } else {
-        ghtml = esc(gt) + ' · <form method="post" action="/submit/' + esc(gambleToken) +
-          '/vs-cpu-opt-in" class="strip-optin-form">' +
-          '<button type="submit" class="strip-optin">Track my record vs Vix</button></form>';
+        ghtml = esc(gt);
       }
       if (gapEl.innerHTML !== ghtml) gapEl.innerHTML = ghtml;
     }

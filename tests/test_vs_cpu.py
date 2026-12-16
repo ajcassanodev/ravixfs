@@ -207,32 +207,28 @@ class TestMemberVsCpu(unittest.TestCase):
         self.con = _con()
         _seed(self.con)
 
-    def test_adam_record_from_opt_in_week_only(self):
+    def test_record_counts_from_week_10_for_everyone(self):
+        # No opt-in (Adam, Dec 16, 2026): records count from Week 10
+        # alike, so Weeks 7-9 never count for anyone.
         v = vs_cpu.member_vs_cpu(self.con, 1, SEASON, 9)
         self.assertTrue(v["opted_in"])
-        self.assertEqual(v["opt_in_week"], 8)
-        # Week 7 (a loss) predates the opt-in and never counts.
-        self.assertEqual(v["results"], {8: "W", 9: "T"})
-        self.assertEqual(v["record"], "1-0")
-        self.assertEqual(v["ties"], 1)
-        self.assertEqual(v["streak_label"], "Tie")
-        self.assertEqual(v["streak_kind"], "t")
-        self.assertEqual(v["record_line"], "vs Vix: 1-0-1 · Tie")
+        self.assertEqual(v["opt_in_week"], 10)
+        self.assertEqual(v["results"], {})
+        self.assertEqual(v["record"], "0-0")
+        self.assertEqual(v["record_line"], "vs Vix: 0-0-0 · —")
 
     def test_random_record_vs_smart(self):
         v = vs_cpu.member_vs_cpu(self.con, 4, SEASON, 9)
-        self.assertEqual(v["results"], {7: "L", 8: "W", 9: "L"})
-        self.assertEqual(v["record"], "1-2")
-        self.assertEqual(v["ties"], 0)
-        self.assertEqual(v["streak_label"], "L1")
-
-    def test_non_opted_in_member_shows_dashes(self):
-        v = vs_cpu.member_vs_cpu(self.con, 2, SEASON, 9)
-        self.assertFalse(v["opted_in"])
+        self.assertTrue(v["opted_in"])
         self.assertEqual(v["results"], {})
-        self.assertEqual(v["record"], "—")
-        self.assertEqual(v["streak_label"], "—")
-        self.assertIsNone(v["record_line"])
+        self.assertEqual(v["record"], "0-0")
+
+    def test_every_member_has_a_record_no_opt_in(self):
+        # Chris never opted in; he has a record anyway.
+        v = vs_cpu.member_vs_cpu(self.con, 2, SEASON, 9)
+        self.assertTrue(v["opted_in"])
+        self.assertEqual(v["record"], "0-0")
+        self.assertEqual(v["record_line"], "vs Vix: 0-0-0 · —")
 
     def test_smart_has_no_record_of_its_own(self):
         v = vs_cpu.member_vs_cpu(self.con, 3, SEASON, 9)
@@ -295,14 +291,13 @@ class TestClosedRecordWeek(unittest.TestCase):
         self.assertEqual(vs_cpu.closed_record_week(self.con, SEASON, 9), 9)
         self.assertEqual(vs_cpu.closed_record_week(self.con, SEASON, 10), 10)
 
-    def test_opt_in_week_is_open_week_gives_empty_record(self):
-        # 'Late' opted in Week 11, the open week: nothing counts yet.
+    def test_member_with_no_picks_still_gets_a_record(self):
+        # 'Late' never picked Week 10: 0.0 vs Vix's 5.9 is a loss.
         v = vs_cpu.member_vs_cpu(self.con, 5, SEASON, 10)
         self.assertTrue(v["opted_in"])
-        self.assertEqual(v["results"], {})
-        self.assertEqual(v["record"], "0-0")
-        self.assertEqual(v["streak_label"], "—")
-        self.assertEqual(v["record_line"], "vs Vix: 0-0-0 · —")
+        self.assertEqual(v["results"], {10: "L"})
+        self.assertEqual(v["record"], "0-1")
+        self.assertEqual(v["record_line"], "vs Vix: 0-1-0 · L1")
 
     def test_pick_week_one_gives_closed_week_zero(self):
         con = _con()

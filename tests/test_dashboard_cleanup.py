@@ -100,14 +100,12 @@ class TestLayout(unittest.TestCase):
                                "ties": 1, "streak_label": "W1"})
         self.assertIn("vs Vix 2–1–1 W1", html)
 
-    def test_strip_non_opted_in_omits_record_keeps_opt_in(self):
-        html = _render(vs_cpu={"opted_in": False, "opt_in_week": None,
-                               "is_smart": False, "record": "—",
-                               "ties": 0, "streak_label": "—"})
-        self.assertIn('id="dash-vs" hidden', html)
-        self.assertNotIn("vs Vix 2", html)
-        self.assertIn("Track my record vs Vix", html)
-        self.assertIn('action="/submit/tok1/vs-cpu-opt-in"', html)
+    def test_strip_has_no_opt_in_button(self):
+        # No opt-in (Adam, Dec 16, 2026): everyone has a vs-Vix
+        # record; the strip never offers to track one.
+        html = _render()
+        self.assertNotIn("Track my record vs Vix", html)
+        self.assertNotIn("vs-cpu-opt-in", html)
 
     def test_donuts_present_side_by_side(self):
         html = _render()
