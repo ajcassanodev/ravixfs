@@ -8,12 +8,15 @@
        call, .6), with Vix's line inside the card. Re-rendered by
        the 60s poll from /dashboard.json (renderRecap); hidden
        until a window completes. -->
-  <div class="dash-card recap-card" id="recap-card"{% if not recap %} hidden{% endif %}>
-    {% if recap %}
-    <div class="recap-head">
+  {# Collapsible, starts closed (Adam, Dec 16, 2026: it takes up a
+     lot of space). Summary keeps the eyebrow + window label visible. #}
+  <details class="dash-collapse recap-card" id="recap-card"{% if not recap %} hidden{% endif %}>
+    <summary class="recap-head">
       <span class="recap-eyebrow">MY RECAP</span>
-      <span class="recap-when">{{ recap.label }}</span>
-    </div>
+      <span class="recap-when" id="recap-when">{{ recap.label if recap else "" }}</span>
+    </summary>
+    <div id="recap-body">
+    {% if recap %}
     <p class="recap-text">{{ recap.text }}</p>
     {% if recap.vix_line %}<p class="vix-line"><span class="vix-tag">VIX</span> <em>{{ recap.vix_line }}</em></p>{% endif %}
     <div class="recap-strip">
@@ -21,7 +24,8 @@
       {% if recap.strip.leg1_short %}<span>Leg 1 · <b>{{ recap.strip.leg1_short }}</b>{% if recap.strip.leg1_banked %} · banked ✓{% endif %}</span>{% endif %}
     </div>
     {% endif %}
-  </div>
+    </div>
+  </details>
 
   {# Status strip (2026-12-12.4): dash head + rank card merged.
      Rank/season points live here only; the vs-Vix record moved in
@@ -364,11 +368,17 @@
     var j = JSON.stringify(r || null);
     if (j === lastRecapJson) return;
     lastRecapJson = j;
-    if (!r) { recapEl.hidden = true; recapEl.innerHTML = ''; return; }
+    var bodyEl = document.getElementById('recap-body');
+    var whenEl = document.getElementById('recap-when');
+    if (!r) {
+      recapEl.hidden = true;
+      if (bodyEl) bodyEl.innerHTML = '';
+      if (whenEl) whenEl.textContent = '';
+      return;
+    }
     var s = r.strip || {};
-    var html = '<div class="recap-head"><span class="recap-eyebrow">MY RECAP</span>' +
-      '<span class="recap-when">' + esc(r.label) + '</span></div>' +
-      '<p class="recap-text">' + esc(r.text) + '</p>';
+    if (whenEl) whenEl.textContent = r.label || '';
+    var html = '<p class="recap-text">' + esc(r.text) + '</p>';
     if (r.vix_line) {
       html += '<p class="vix-line"><span class="vix-tag">VIX</span> <em>' +
         esc(r.vix_line) + '</em></p>';
@@ -380,7 +390,7 @@
         (s.leg1_banked ? ' · banked ✓' : '') + '</span>';
     }
     html += '</div>';
-    recapEl.innerHTML = html;
+    if (bodyEl) bodyEl.innerHTML = html;
     recapEl.hidden = false;
   }
 

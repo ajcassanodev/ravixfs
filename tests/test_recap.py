@@ -447,8 +447,11 @@ class TestDashboardRender(unittest.TestCase):
     def test_card_hidden_when_no_recap(self):
         html = _main.templates.get_template("dashboard.html").render(
             self._ctx(None))
+        # Collapsible card (Dec 16, 2026): the summary eyebrow is
+        # always in the markup; with no recap the card stays hidden
+        # and the body is empty.
         self.assertIn('id="recap-card" hidden', html)
-        self.assertNotIn("MY RECAP", html.split('id="recap-card"')[1]
+        self.assertNotIn("recap-text", html.split('id="recap-card"')[1]
                          .split("MY PICKS")[0])
 
 
