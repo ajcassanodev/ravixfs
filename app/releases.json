@@ -1,5 +1,13 @@
 [
  {
+  "date": "2026-12-16",
+  "version": "2026-12-16.1",
+  "title": "Week 15 picks no longer show Final before kickoff",
+  "notes": [
+   "Dashboard picks for a week that has not kicked off yet were labelled Final, next to Ready, at 0.0 points. A game that has not kicked off now always shows its kickoff time, whatever a stale feed row claims"
+  ]
+ },
+ {
   "date": "2026-12-15",
   "version": "2026-12-15.4",
   "title": "A proper hello for the Telegram bot",

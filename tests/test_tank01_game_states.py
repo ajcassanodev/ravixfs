@@ -213,6 +213,26 @@ class TestFetchStatesDbFallback(unittest.TestCase):
                         side_effect=Exception("403")):
             self.assertEqual(gamestate.fetch_states(14, self.con), {})
 
+    def test_future_kickoff_post_row_served_as_pre(self):
+        # Week 15 picks showed "Final" before Thursday kickoff
+        # (Dec 16, 2026): a stale "post" row for a game that has
+        # not kicked off must be served as "pre".
+        self.con.execute(
+            "CREATE TABLE games (season INTEGER, week INTEGER, "
+            "away_team TEXT, home_team TEXT, kickoff_utc TEXT)")
+        self.con.execute(
+            "INSERT INTO games VALUES (2026, 15, 'SF', 'LAC', "
+            "'2099-12-18T01:15:00+00:00')")
+        self.con.execute(
+            "INSERT INTO game_states VALUES (2026, 15, '20991217_SF@LAC', "
+            "'SF', 'LAC', 'post', 'Final', 0, '', 'x')")
+        self.con.commit()
+        with mock.patch("urllib.request.urlopen",
+                        side_effect=Exception("403")):
+            states = gamestate.fetch_states(15, self.con)
+        self.assertEqual(states["SF"]["state"], "pre")
+        self.assertEqual(states["LAC"]["state"], "pre")
+
     def test_espn_wins_when_it_has_data(self):
         payload = {"events": [{"competitions": [{
             "status": {"type": {"state": "in", "shortDetail": "Q3 - 1:05"},

@@ -16,6 +16,7 @@ import json
 import re
 import time
 import urllib.request
+from datetime import datetime, timezone
 
 _SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
 _TTL = 60
@@ -96,18 +97,47 @@ def _db_states(con, week):
     """
     try:
         rows = con.execute(
-            "SELECT away_team, home_team, state, detail, period, clock "
-            "FROM game_states WHERE week = ? AND season = ("
+            "SELECT gs.away_team, gs.home_team, gs.state, gs.detail, "
+            "gs.period, gs.clock, g.kickoff_utc "
+            "FROM game_states gs LEFT JOIN games g "
+            "ON g.season = gs.season AND g.week = gs.week "
+            "AND g.away_team = gs.away_team "
+            "AND g.home_team = gs.home_team "
+            "WHERE gs.week = ? AND gs.season = ("
             "  SELECT MAX(season) FROM game_states WHERE week = ?)",
             (week, week)).fetchall()
     except Exception:
-        return {}
+        try:
+            rows = con.execute(
+                "SELECT away_team, home_team, state, detail, period, "
+                "clock, NULL AS kickoff_utc FROM game_states "
+                "WHERE week = ? AND season = ("
+                "  SELECT MAX(season) FROM game_states WHERE week = ?)",
+                (week, week)).fetchall()
+        except Exception:
+            return {}
+    now = datetime.now(timezone.utc)
     states = {}
     for r in rows:
-        game = {"state": r["state"],
-                "detail": r["detail"] or "",
-                "period": r["period"] or 0,
-                "clock": r["clock"] or ""}
+        state, detail = r["state"], r["detail"] or ""
+        period, clock = r["period"] or 0, r["clock"] or ""
+        # A game that has not kicked off cannot be live or final.
+        # Stale "post" rows (Week 15 picks showing "Final" on Dec 16,
+        # before Thursday kickoff) are served as "pre" so labels fall
+        # back to the kickoff time.
+        if state != "pre" and r["kickoff_utc"]:
+            try:
+                ko = datetime.fromisoformat(r["kickoff_utc"])
+                if ko.tzinfo is None:
+                    ko = ko.replace(tzinfo=timezone.utc)
+                if now < ko:
+                    state, detail, period, clock = "pre", "", 0, ""
+            except (TypeError, ValueError):
+                pass
+        game = {"state": state,
+                "detail": detail,
+                "period": period,
+                "clock": clock}
         states[_espn_abbr(r["away_team"])] = game
         states[_espn_abbr(r["home_team"])] = game
     return states

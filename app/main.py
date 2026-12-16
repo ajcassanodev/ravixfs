@@ -2905,6 +2905,18 @@ def _pick_game_label(team, states, kickoff_utc):
     shows its kickoff time, and only a team with no kickoff at all
     shows Bye.
     """
+    # A game that has not kicked off is upcoming, whatever a stale
+    # feed row claims (Week 15 picks showed "Final" before Thursday
+    # kickoff, Dec 16, 2026).
+    if kickoff_utc:
+        try:
+            ko = datetime.fromisoformat(kickoff_utc)
+            if ko.tzinfo is None:
+                ko = ko.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) < ko:
+                return "upcoming", _et_kickoff_label(kickoff_utc)
+        except (TypeError, ValueError):
+            pass
     game = _gamestate.player_game(team, states)
     if game is None:
         if kickoff_utc:
