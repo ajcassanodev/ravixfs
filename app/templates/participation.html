@@ -7,13 +7,14 @@
 {% if weeks %}
 <p>Week:{% for w in weeks %} {% if w == week %}<strong>{{ w }}</strong>{% else %}<a href="/admin/{{ token }}/participation?week={{ w }}">{{ w }}</a>{% endif %}{% endfor %}</p>
 <table>
-  <tr><th>Member</th><th>Test?</th><th>Picks</th><th>First pick (ET)</th><th>Last pick (ET)</th><th>SMS opt-in</th><th>Email opt-in</th><th>SMS reminder</th><th>Email reminder</th></tr>
+  <tr><th>Member</th><th>Test?</th><th>Picks</th><th>First pick (ET)</th><th>Last pick (ET)</th><th>Telegram</th><th>SMS opt-in</th><th>Email opt-in</th><th>SMS reminder</th><th>Email reminder</th></tr>
   {% for r in rows %}
   <tr><td>{{ r.name }}</td>
       <td>{% if r.is_test %}yes{% else %}—{% endif %}</td>
       <td>{{ r.picks }}/5</td>
       <td>{{ r.first }}</td>
       <td>{{ r.last }}</td>
+      <td>{% if r.telegram %}connected{% if r.telegram_since %} · {{ r.telegram_since }}{% endif %}{% if not r.telegram_opt_in %} · paused{% endif %}{% else %}—{% endif %}</td>
       <td>{% if r.sms_opt_in %}yes{% else %}—{% endif %}</td>
       <td>{% if r.email_opt_in %}yes{% else %}—{% endif %}</td>
       <td>{{ r.sms_sent or '—' }}</td>

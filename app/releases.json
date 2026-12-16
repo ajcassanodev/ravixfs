@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-16",
+  "version": "2026-12-16.4",
+  "title": "Admin participation shows who connected Telegram",
+  "notes": [
+   "The admin Participation page now has a Telegram column: connected (with date), paused, or not set up"
+  ]
+ },
+ {
+  "date": "2026-12-16",
   "version": "2026-12-16.3",
   "title": "MY RECAP is collapsible",
   "notes": [

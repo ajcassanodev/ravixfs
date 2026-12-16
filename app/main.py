@@ -4133,9 +4133,14 @@ def admin_participation(request: Request, token: str, week: int = 0):
             email = con.execute(
                 "SELECT sent_at FROM email_reminders WHERE member_id=? AND season=? AND week=?",
                 (m["id"], season, week)).fetchone()
+            md = dict(m)
             rows.append({
                 "name": m["name"], "is_test": m["is_test"],
                 "sms_opt_in": m["sms_opt_in"], "email_opt_in": m["email_opt_in"],
+                "telegram": bool(md.get("telegram_chat_id")),
+                "telegram_opt_in": bool(md.get("telegram_opt_in")),
+                "telegram_since": _et_stamp(md.get("telegram_connected_at"))
+                if md.get("telegram_connected_at") else "",
                 "picks": cnt,
                 "first": _et_stamp(first), "last": _et_stamp(last),
                 "sms_sent": _et_stamp(sms["sent_at"]) if sms else "",
