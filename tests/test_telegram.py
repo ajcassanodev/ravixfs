@@ -265,7 +265,7 @@ class TestRecapMessages(TelegramBase):
     def setUp(self):
         super().setUp()
         self.add_member(1, telegram_chat_id="555", telegram_opt_in=1)
-        self.add_member(4, "CPU Smart", "tok4")
+        self.add_member(4, "Vix", "tok4")
         for away, home, ko in [
                 ("MIN", "NE", "2026-12-11T01:15:00+00:00"),
                 ("DEN", "KC", "2026-12-13T18:00:00+00:00"),
@@ -427,7 +427,7 @@ class TestScoreAlerts(TelegramBase):
         super().setUp()
         self.add_member(1, telegram_chat_id="555", telegram_opt_in=1,
                         telegram_connected_at="2026-12-12T20:00:00+00:00")
-        self.add_member(4, "CPU Smart", "tok4")
+        self.add_member(4, "Vix", "tok4")
         for pid, name, team in [("bailey", "David Bailey", "DEN"),
                                 ("gordon", "Kyler Gordon", "CHI"),
                                 ("watt", "T.J. Watt", "PIT"),

@@ -177,7 +177,7 @@ class FillWindowTest(unittest.TestCase):
         result = cpu_picks.run_cpu_picks(
             self.con, SEASON, _et(2026, 11, 24, 9, 0))
         self.assertIn("week 12", result)
-        for name in ("CPU Random", "CPU Smart"):
+        for name in ("CPU Random", "Vix"):
             mid = self.con.execute(
                 "SELECT id FROM members WHERE name = ?", (name,)).fetchone()["id"]
             have = self.con.execute(
@@ -186,7 +186,7 @@ class FillWindowTest(unittest.TestCase):
             self.assertEqual(have, 5, f"{name} should have 5 picks")
         # Idempotent: a second run the same morning adds nothing.
         cpu_picks.run_cpu_picks(self.con, SEASON, _et(2026, 11, 24, 9, 5))
-        for name in ("CPU Random", "CPU Smart"):
+        for name in ("CPU Random", "Vix"):
             mid = self.con.execute(
                 "SELECT id FROM members WHERE name = ?", (name,)).fetchone()["id"]
             have = self.con.execute(

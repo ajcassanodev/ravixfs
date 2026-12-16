@@ -180,7 +180,9 @@ def format_event(ev, names=None):
                 "points": pts, "tag": "FINAL"}
     if kind == "pick_submitted":
         method = detail.get("cpu_method")
-        how = f" (CPU {method})" if method else ""
+        # Smart is Vix (Adam, Dec 16, 2026); Random keeps its name.
+        how = (" (Vix)" if method == "Smart"
+               else f" (CPU {method})" if method else "")
         return {"text": f"Picked {name}{how}", "points": "0.0",
                 "tag": "PICK"}
     if kind == "pick_removed":

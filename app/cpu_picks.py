@@ -43,7 +43,7 @@ except ImportError:  # pragma: no cover - test path
     import audit as _audit
 
 ET = ZoneInfo("America/New_York")
-CPU_MEMBERS = (("CPU Random", "random"), ("CPU Smart", "smart"))
+CPU_MEMBERS = (("CPU Random", "random"), ("Vix", "smart"))
 PICKS_PER_WEEK = 5
 WINDOW_START = dtime(9, 0)  # Tuesday 9:00 AM ET — the pick week opens
 
@@ -448,7 +448,7 @@ def _last_game_weeks(con, season: int, week: int) -> dict:
 def _smart_id(con):
     """CPU Smart's member id, or None when the member doesn't exist."""
     row = con.execute(
-        "SELECT id FROM members WHERE name = 'CPU Smart'").fetchone()
+        "SELECT id FROM members WHERE name = 'Vix'").fetchone()
     return row["id"] if row else None
 
 
@@ -597,7 +597,7 @@ def run_smart_subs(con, season: int, now_et: datetime = None) -> str:
     week = _db.current_pick_week(con, season)
     mid = _smart_id(con)
     if mid is None:
-        return "smart subs skipped: no CPU Smart member"
+        return "smart subs skipped: no Vix member"
     margin = get_smart_margin(con)
     rows = _scoring.projections(con, season, week - 1)
     _matchup.annotate_rows(con, season, week, week - 1, rows,
@@ -843,7 +843,7 @@ def run_smart_learning(con, season: int, now_et: datetime = None) -> str:
     week = _db.current_pick_week(con, season)
     mid = _smart_id(con)
     if mid is None:
-        return "smart learning skipped: no CPU Smart member"
+        return "smart learning skipped: no Vix member"
     _ensure_decisions(con)
     # Settle every unsettled decision from a closed week. Sub nets
     # come from the graded sub outcomes; re-pick nets are full-week

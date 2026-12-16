@@ -27,6 +27,13 @@ def init_db() -> None:
 
 
 def _migrate(con) -> None:
+    # CPU Smart is Vix everywhere (Adam, Dec 16, 2026): rename the
+    # member row itself so standings, ticker, and admin all say Vix.
+    try:
+        con.execute(
+            "UPDATE members SET name = 'Vix' WHERE name = 'CPU Smart'")
+    except Exception:
+        pass  # members table predates this deploy
     cols = {r["name"] for r in con.execute("PRAGMA table_info(members)")}
     if "is_test" not in cols:
         con.execute("ALTER TABLE members ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0")

@@ -42,7 +42,7 @@ class TestFormatEvent(unittest.TestCase):
         f = audit.format_event(_ev("pick_submitted", player_id="p1",
                                    detail={"cpu_method": "Smart"}),
                                {"p1": "T.J. Watt"})
-        self.assertEqual(f["text"], "Picked T.J. Watt (CPU Smart)")
+        self.assertEqual(f["text"], "Picked T.J. Watt (Vix)")
 
     def test_stat_corrected_sack(self):
         f = audit.format_event(_ev("stat_corrected", player_id="p1",

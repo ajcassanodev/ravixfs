@@ -30,7 +30,7 @@ except ImportError:  # pragma: no cover - test path
 
 from datetime import datetime, timedelta, timezone
 
-SMART_NAME = "CPU Smart"
+SMART_NAME = "Vix"
 
 
 def closed_record_week(con, season, through_week):
@@ -125,7 +125,7 @@ def record_summary(results):
 
 def record_line(summary):
     """'vs CPU Smart: 2-0-1 · W2' — the popup's gold record line."""
-    return (f"vs CPU Smart: {summary['w']}-{summary['l']}-"
+    return (f"vs Vix: {summary['w']}-{summary['l']}-"
             f"{summary['t']} · {summary['streak_label']}")
 
 
@@ -177,7 +177,7 @@ def member_vs_cpu(con, member_id, season, through_week,
         return {"opted_in": True, "opt_in_week": opt_in_week,
                 "is_smart": False, "results": {}, "record": "0-0",
                 "ties": 0, "streak_label": "—", "streak_kind": None,
-                "record_line": "vs CPU Smart: 0-0-0 · —"}
+                "record_line": "vs Vix: 0-0-0 · —"}
     sbase = (smart_base if smart_base is not None
              else base_by_week(con, sid, season, through_week))
     mbase = base_by_week(con, member_id, season, through_week)

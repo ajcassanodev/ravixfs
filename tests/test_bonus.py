@@ -66,7 +66,7 @@ def _seed_base(con):
     Weeks 1-9 game logs for hit-rate math."""
     con.execute("INSERT INTO members (id, name, pick_token, is_test) VALUES "
                 "(1, 'Adam', 't-adam', 0), (2, 'Chris', 't-chris', 0), "
-                "(3, 'CPU Smart', 't-smart', 1), (4, 'CPU Random', 't-rand', 1)")
+                "(3, 'Vix', 't-smart', 1), (4, 'CPU Random', 't-rand', 1)")
     players = [
         ("A1", "Alpha One", "JAX", "LB", "LB"), ("A2", "Alpha Two", "BAL", "DB", "DB"),
         ("A3", "Alpha Three", "KC", "DL", "DL"), ("A4", "Alpha Four", "DEN", "LB", "LB"),

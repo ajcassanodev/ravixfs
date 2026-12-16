@@ -458,7 +458,7 @@ class TestRecapCardVix(unittest.TestCase):
         con.row_factory = sqlite3.Row
         con.executescript((ROOT / "schema.sql").read_text())
         _db._migrate(con)
-        for mid, name in [(1, "Adam Cassano"), (4, "CPU Smart")]:
+        for mid, name in [(1, "Adam Cassano"), (4, "Vix")]:
             con.execute(
                 "INSERT INTO members (id, name, pick_token, is_test) "
                 "VALUES (?, ?, ?, 1)", (mid, name, f"tok{mid}"))

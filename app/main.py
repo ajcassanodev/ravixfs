@@ -788,7 +788,7 @@ def _leg1_post_body(season, week, ev, challenge):
     label = _leg1_window_label(ev["window_key"])
     return (f"{ev['player_name']}'s {singular} ({label}) completes the "
             f"Week {week} challenge for {ev['member_name']}. Leg 2 is now "
-            "unlocked — beat CPU Smart for a 2nd bonus pick, or cash out "
+            "unlocked — beat Vix for a 2nd bonus pick, or cash out "
             "for 1.")
 
 
@@ -1614,7 +1614,7 @@ def _vix_facts(con, member, season, week, w, ordered, is_final,
     write_vix). Scores are week totals as of this window's end, so
     the line is stable across polls and caches like the recap."""
     totals = {e["name"]: e["points"] for e in w["entries"]}
-    lines = member_lines.get("CPU Smart")
+    lines = member_lines.get("Vix")
     if lines is None:
         # Vix may not be in the member's standings table (production
         # real table); fetch her lines directly.
@@ -1629,7 +1629,7 @@ def _vix_facts(con, member, season, week, w, ordered, is_final,
         allowed.add(ow["key"])
         if ow["key"] == w["key"]:
             break
-    vix_points = totals.get("CPU Smart")
+    vix_points = totals.get("Vix")
     if vix_points is None:
         vix_points = 0.0
         for pid, _pname, _t, _s, pts, _stats in lines:
@@ -2560,9 +2560,6 @@ def _dashboard_context(con, request):
     vs_cpu = _vs_cpu.member_vs_cpu(
         con, mid, season,
         _vs_cpu.closed_record_week(con, season, through_week))
-    if vs_cpu.get("record_line"):
-        vs_cpu = {**vs_cpu, "record_line": vs_cpu["record_line"].replace(
-            "CPU Smart", "Vix")}
     ticker = _ticker_data(
         con, season,
         include_test=_is_staging_host(request.headers.get("host", "")))
@@ -2582,8 +2579,7 @@ def _dashboard_context(con, request):
         "auto_method": ("Vix" if _cpu.get_auto_method(con) == "smart"
                         else "Random"),
         "week_live": week_live, "rank": rank, "total": total,
-        "leader_name": ("Vix" if leader_name == "CPU Smart"
-                        else leader_name),
+        "leader_name": leader_name,
         "leader_total": leader_total,
         "gap": round(leader_total - (total or 0), 2),
         "season_pie": season_pie, "week_pie": week_pie,
@@ -3291,8 +3287,10 @@ def _news_post_view(con, r) -> dict:
         "SELECT c.body, c.created_at, m.name AS author FROM news_comments c "
         "JOIN members m ON m.id = c.member_id WHERE c.post_id = ? ORDER BY c.id",
         (r["id"],)).fetchall()
-    blocks = [b.split("\n") for b in r["body"].split("\n\n")] \
-        if r["body"] else []
+    # Stored posts from before the rename say CPU Smart; she is Vix
+    # everywhere now (Adam, Dec 16, 2026).
+    body = (r["body"] or "").replace("CPU Smart", "Vix")
+    blocks = [b.split("\n") for b in body.split("\n\n")] if body else []
     updated = False
     if r["kind"] == "auto" and r["window_key"]:
         try:
@@ -3304,7 +3302,9 @@ def _news_post_view(con, r) -> dict:
             blocks.extend(corr)
             updated = True
     return {
-        "id": r["id"], "headline": r["headline"], "author": r["author"],
+        "id": r["id"],
+        "headline": (r["headline"] or "").replace("CPU Smart", "Vix"),
+        "author": (r["author"] or "").replace("CPU Smart", "Vix"),
         "kind": r["kind"], "when": _et_news_stamp(r["created_at"]),
         "blocks": blocks, "updated": updated,
         "comments": [{"author": c["author"], "body": c["body"],
@@ -4491,7 +4491,7 @@ def projections_unpick(request: Request, token: str = Form(""),
 @app.post("/submit/{token}/gamble")
 def gamble_choice(request: Request, token: str, choice: str = Form("")):
     """Bonus-picks gamble: after banking Leg 1, CASH OUT (keep 1 bonus
-    pick, guaranteed) or RIDE (2 if you beat CPU Smart, 0 if you don't).
+    pick, guaranteed) or RIDE (2 if you beat Vix, 0 if you don't).
 
     Default is cash out; the choice stays changeable until the final
     window's kickoff. JSON when the dashboard's fetch asks for it,
@@ -4526,7 +4526,7 @@ def gamble_choice(request: Request, token: str, choice: str = Form("")):
 
 @app.post("/submit/{token}/vs-cpu-opt-in")
 def vs_cpu_opt_in(request: Request, token: str):
-    """Vs-CPU tracker opt-in: accept the CPU Smart challenge.
+    """Vs-CPU tracker opt-in: accept the Vix challenge.
 
     One-way and idempotent: sets vs_cpu_opt_in_week to the current
     pick week when NULL; a repeat tap is a no-op. The record counts

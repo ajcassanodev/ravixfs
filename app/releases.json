@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-16",
+  "version": "2026-12-16.2",
+  "title": "CPU Smart is Vix everywhere",
+  "notes": [
+   "Standings, ticker, League News, admin, and the vs record now say Vix — the old CPU Smart name is gone from the site, including in past League News posts"
+  ]
+ },
+ {
+  "date": "2026-12-16",
   "version": "2026-12-16.1",
   "title": "Week 15 picks no longer show Final before kickoff",
   "notes": [

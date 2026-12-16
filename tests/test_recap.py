@@ -56,7 +56,7 @@ def _con(with_week13=True):
     con.executescript((ROOT / "schema.sql").read_text())
     _db._migrate(con)
     for mid, name in [(1, "Adam Cassano"), (2, "Chris Cassano"),
-                      (3, "Chad Cassano"), (4, "CPU Smart"),
+                      (3, "Chad Cassano"), (4, "Vix"),
                       (5, "CPU Random"), (6, "Tim Biroscak")]:
         con.execute(
             "INSERT INTO members (id, name, pick_token, is_test) "

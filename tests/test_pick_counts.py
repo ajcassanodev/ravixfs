@@ -34,7 +34,7 @@ def _con(with_subs=True):
             "out_player_id TEXT, in_player_id TEXT, out_stats TEXT, "
             "in_stats TEXT, subbed_at TEXT)")
     for mid, name in ((1, "Adam Cassano"), (2, "Chris Cassano"),
-                      (3, "CPU Smart"), (4, "CPU Random")):
+                      (3, "Vix"), (4, "CPU Random")):
         con.execute("INSERT INTO members VALUES (?, ?, ?)",
                     (mid, name, f"tok{mid}"))
     con.commit()

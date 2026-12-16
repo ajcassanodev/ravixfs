@@ -1,4 +1,4 @@
-"""Unit tests for the Week 10 CPU Smart improvements (app/cpu_picks.py).
+"""Unit tests for the Week 10 Vix improvements (app/cpu_picks.py).
 
 Covers: the recency guard (stale players never enter Smart's pool at
 the Thursday fill or as re-pick candidates) and the dead-slot live sub
@@ -99,7 +99,7 @@ class SmartDeadSlotTest(unittest.TestCase):
         self.con = _con()
         self.con.execute(
             "INSERT INTO members (id, name, pick_token, is_test) VALUES "
-            "(3, 'CPU Smart', 't-smart', 1)")
+            "(3, 'Vix', 't-smart', 1)")
         self.con.commit()
 
     def tearDown(self):

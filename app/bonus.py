@@ -75,8 +75,8 @@ CHALLENGES = [
 # recovery by the same player all count toward the one threshold.
 TURNOVER_COLS = ("interceptions", "forced_fumbles", "fumble_recoveries")
 
-CPU_NAMES = ("CPU Smart", "CPU Random")
-SMART_NAME = "CPU Smart"
+CPU_NAMES = ("Vix", "CPU Random")
+SMART_NAME = "Vix"
 
 TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS bonus_challenges (

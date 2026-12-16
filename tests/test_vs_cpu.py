@@ -60,7 +60,7 @@ def _seed(con):
         "INSERT INTO members (id, name, pick_token, is_test, "
         "vs_cpu_opt_in_week) VALUES "
         "(1, 'Adam', 't-adam', 0, 8), (2, 'Chris', 't-chris', 0, NULL), "
-        "(3, 'CPU Smart', 't-smart', 1, NULL), "
+        "(3, 'Vix', 't-smart', 1, NULL), "
         "(4, 'CPU Random', 't-rand', 1, 7), "
         "(5, 'Late', 't-late', 0, 10)")
     players = [("A", "Adam Pick", "JAX"), ("S", "Smart Pick", "BAL"),
@@ -108,7 +108,7 @@ def _seed_open_week(con):
         "INSERT INTO members (id, name, pick_token, is_test, "
         "vs_cpu_opt_in_week) VALUES "
         "(1, 'Adam', 't-adam', 0, 10), "
-        "(3, 'CPU Smart', 't-smart', 1, NULL), "
+        "(3, 'Vix', 't-smart', 1, NULL), "
         "(5, 'Late', 't-late', 0, 11)")
     for pid, name, team in [("A", "Adam Pick", "JAX"),
                             ("S", "Smart Pick", "HOU")]:
@@ -199,7 +199,7 @@ class TestRecordSummary(unittest.TestCase):
 
     def test_record_line(self):
         s = vs_cpu.record_summary({7: "W", 8: "T", 9: "W"})
-        self.assertEqual(vs_cpu.record_line(s), "vs CPU Smart: 2-0-1 · W2")
+        self.assertEqual(vs_cpu.record_line(s), "vs Vix: 2-0-1 · W2")
 
 
 class TestMemberVsCpu(unittest.TestCase):
@@ -217,7 +217,7 @@ class TestMemberVsCpu(unittest.TestCase):
         self.assertEqual(v["ties"], 1)
         self.assertEqual(v["streak_label"], "Tie")
         self.assertEqual(v["streak_kind"], "t")
-        self.assertEqual(v["record_line"], "vs CPU Smart: 1-0-1 · Tie")
+        self.assertEqual(v["record_line"], "vs Vix: 1-0-1 · Tie")
 
     def test_random_record_vs_smart(self):
         v = vs_cpu.member_vs_cpu(self.con, 4, SEASON, 9)
@@ -249,7 +249,7 @@ class TestMemberVsCpu(unittest.TestCase):
         self.assertEqual(v["record"], "0-0")
         self.assertEqual(v["ties"], 0)
         self.assertEqual(v["streak_label"], "—")
-        self.assertEqual(v["record_line"], "vs CPU Smart: 0-0-0 · —")
+        self.assertEqual(v["record_line"], "vs Vix: 0-0-0 · —")
 
     def test_migration_column_exists(self):
         cols = {r["name"] for r in
@@ -277,7 +277,7 @@ class TestClosedRecordWeek(unittest.TestCase):
         self.assertEqual(v["ties"], 0)
         self.assertEqual(v["streak_label"], "W1")
         self.assertEqual(v["streak_kind"], "w")
-        self.assertEqual(v["record_line"], "vs CPU Smart: 1-0-0 · W1")
+        self.assertEqual(v["record_line"], "vs Vix: 1-0-0 · W1")
 
     def test_unclamped_boundary_reproduces_the_live_bug(self):
         # member_vs_cpu trusts its through_week argument: passed the raw
@@ -302,7 +302,7 @@ class TestClosedRecordWeek(unittest.TestCase):
         self.assertEqual(v["results"], {})
         self.assertEqual(v["record"], "0-0")
         self.assertEqual(v["streak_label"], "—")
-        self.assertEqual(v["record_line"], "vs CPU Smart: 0-0-0 · —")
+        self.assertEqual(v["record_line"], "vs Vix: 0-0-0 · —")
 
     def test_pick_week_one_gives_closed_week_zero(self):
         con = _con()
@@ -310,7 +310,7 @@ class TestClosedRecordWeek(unittest.TestCase):
             "INSERT INTO members (id, name, pick_token, is_test, "
             "vs_cpu_opt_in_week) VALUES "
             "(1, 'Adam', 't-adam', 0, 1), "
-            "(3, 'CPU Smart', 't-smart', 1, NULL)")
+            "(3, 'Vix', 't-smart', 1, NULL)")
         con.execute(
             "INSERT INTO games (season, week, away_team, home_team, "
             "kickoff_utc) VALUES (?, 1, 'HOU', 'JAX', ?)",

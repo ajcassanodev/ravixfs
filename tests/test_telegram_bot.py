@@ -89,7 +89,7 @@ class BotBase(unittest.TestCase):
             "VALUES (1, 'Adam Cassano', 'tok1', 1, '555', 1)")
         self.con.execute(
             "INSERT INTO members (id, name, pick_token, is_test) "
-            "VALUES (99, 'CPU Smart', 'tokcpu', 1)")
+            "VALUES (99, 'Vix', 'tokcpu', 1)")
         players = [
             ("p1", "Boye Mafe", "SEA", "DE", "DL", "ACT"),
             ("p2", "Greg Rousseau", "BUF", "DE", "DL", "INA"),

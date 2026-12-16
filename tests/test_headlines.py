@@ -46,15 +46,15 @@ ANDERSON_STATS = {"tackles": 4, "sacks": 1, "safeties": 1,
 def _thursday_tie(week=11, key=None):
     """Week 11 Thursday as it was live Nov 21: Smart and Chris tied 6.4
     on Will Anderson Jr., Adam 0.0. CPU Random is in the entries so
-    first-name lookup keeps 'CPU Smart' whole (shared 'CPU')."""
+    first-name lookup keeps 'Vix' whole (shared 'CPU')."""
     return _active(
         "THURSDAY NIGHT",
-        [("CPU Smart", 6.4), ("Chris Cassano", 6.4),
+        [("Vix", 6.4), ("Chris Cassano", 6.4),
          ("Adam Cassano", 0.0), ("CPU Random", 0.0)],
-        gains={"CPU Smart": 6.4, "Chris Cassano": 6.4},
+        gains={"Vix": 6.4, "Chris Cassano": 6.4},
         players={"anderson": _player(
             "Will Anderson Jr.", 6.4, ANDERSON_STATS,
-            ["CPU Smart", "Chris Cassano"])},
+            ["Vix", "Chris Cassano"])},
         key=key or ((date(2026, 11, 19), "night"), None),
     )
 
@@ -69,7 +69,7 @@ class TestThursdayTieRegression(unittest.TestCase):
         self.assertNotIn("into the lead", low)
         self.assertNotIn("puts cpu smart on top", low)
         self.assertNotIn("pads the lead", low)
-        self.assertIn("CPU Smart", h)
+        self.assertIn("Vix", h)
         self.assertIn("Chris", h)
 
     def test_tie_reads_sensibly_across_windows(self):
@@ -275,7 +275,7 @@ class TestRealWindowShape(unittest.TestCase):
         self.assertTrue(h)
         low = h.lower()
         self.assertTrue("tied" in low or "dead heat" in low, h)
-        self.assertIn("CPU Smart", h)
+        self.assertIn("Vix", h)
         self.assertIn("Chris", h)
         self.assertNotIn("on top early", low)
         self.assertNotIn("into the lead", low)
@@ -323,7 +323,7 @@ def _seed_week11(con):
         "INSERT INTO members (id, name, pick_token, is_test) VALUES "
         "(1, 'Adam Cassano', 't-adam', 0), "
         "(2, 'Chris Cassano', 't-chris', 0), "
-        "(3, 'CPU Smart', 't-smart', 1), "
+        "(3, 'Vix', 't-smart', 1), "
         "(4, 'CPU Random', 't-rand', 1)")
     con.execute(
         "INSERT INTO players (player_id, name, team, position, "
@@ -418,7 +418,7 @@ def _seed_week12(con):
         "(1, 'Adam Cassano', 't-adam', 0), "
         "(2, 'Chris Cassano', 't-chris', 0), "
         "(3, 'Tim Biroscak', 't-tim', 0), "
-        "(4, 'CPU Smart', 't-smart', 1), "
+        "(4, 'Vix', 't-smart', 1), "
         "(5, 'CPU Random', 't-rand', 1)")
     con.execute(
         "INSERT INTO players (player_id, name, team, position, "
