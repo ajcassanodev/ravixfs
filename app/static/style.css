@@ -701,3 +701,9 @@ a.upcoming{opacity:.75;font-style:italic}
 .streak-pill.l{color:#3a0a0a;background:#ff6b6b}
 .streak-pill.t{color:#111;background:#c7d2e0}
 .vs-cpu-record{color:var(--gold);font-weight:700;font-size:.95rem;margin:2px 0 6px}
+.recap-analytics{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+.ra-v{font-size:1.25rem;font-weight:800;font-variant-numeric:tabular-nums}
+.ra-l{font-size:.68rem;font-weight:700;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+.ra-bar{height:5px;border-radius:3px;background:var(--line);margin-top:5px;overflow:hidden}
+.ra-bar i{display:block;height:100%;background:var(--gold);border-radius:3px}
+.ra-note{margin-top:10px;font-size:.72rem;color:var(--muted)}

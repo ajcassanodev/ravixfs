@@ -345,6 +345,82 @@ def _llm_text(facts: dict, con, key: str, kind: str) -> str:
     return text
 
 
+_WIRE_SYSTEM_PROMPT = """\
+You write for the Prime5 Wire, the league news feed of Ravix Fantasy \
+Sports, a weekly NFL defensive-player fantasy game. Members pick \
+five defensive players each week and score for tackles, sacks, \
+turnovers and defensive touchdowns. Vix is the house benchmark \
+player — dry, confident, a little smug.
+
+Write ONE paragraph, three to five sentences, confident sports-wire \
+voice, no hype clichés, no exclamation marks. Hard grounding rules: \
+use ONLY the names and numbers in the facts. Never invent NFL game \
+scores, injuries, or events. A tie stays a tie. The headline is \
+already written and is the record — do not repeat it verbatim; \
+tell the story underneath it. Refer to Vix as Vix, never CPU Smart."""
+
+
+def write_wire(facts: dict, con=None) -> str:
+    """Prime5 Wire paragraph for a closed window (Adam, Dec 16, 2026).
+
+    Same grounding/cache/fallback discipline as the recap writer:
+    cached per (season, week, window) in wire_cache; returns '' when
+    no model is configured or anything fails, and the caller simply
+    omits the paragraph — the template blocks are the record.
+    """
+    global _backoff_until
+    key = os.environ.get("MODEL_API_KEY", "").strip()
+    season, week = facts.get("season_year"), facts.get("week")
+    window_key = facts.get("window_key")
+    if not key or con is None or season is None or week is None \
+            or not window_key:
+        return ""
+    try:
+        ensure_tables(con)
+        con.execute(
+            "CREATE TABLE IF NOT EXISTS wire_cache ("
+            "season INTEGER NOT NULL, week INTEGER NOT NULL, "
+            "window_key TEXT NOT NULL, facts_hash TEXT NOT NULL, "
+            "model TEXT NOT NULL, text TEXT NOT NULL, "
+            "created_at TEXT NOT NULL, "
+            "PRIMARY KEY (season, week, window_key))")
+        model = _model()
+        blob = json.dumps({"kind": "wire", "model": model,
+                           "facts": facts}, sort_keys=True,
+                          separators=(",", ":"), default=str)
+        fhash = hashlib.sha256(blob.encode("utf-8")).hexdigest()
+        row = con.execute(
+            "SELECT text, facts_hash FROM wire_cache WHERE season = ? "
+            "AND week = ? AND window_key = ?",
+            (season, week, window_key)).fetchone()
+        if row and row["facts_hash"] == fhash and row["text"]:
+            return row["text"]
+        if time.monotonic() < _backoff_until:
+            return ""
+        user = "Facts:\n" + json.dumps(facts, indent=1, sort_keys=True,
+                                       default=str)
+        text = _clean_paragraph(llm_chat(_WIRE_SYSTEM_PROMPT, user,
+                                         max_tokens=300))
+        if not text:
+            return ""
+        con.execute(
+            "INSERT INTO wire_cache (season, week, window_key, "
+            "facts_hash, model, text, created_at) VALUES (?,?,?,?,?,?,?)"
+            " ON CONFLICT (season, week, window_key) DO UPDATE SET "
+            "facts_hash = excluded.facts_hash, model = excluded.model, "
+            "text = excluded.text, created_at = excluded.created_at",
+            (season, week, window_key, fhash, model, text,
+             datetime.now(timezone.utc).isoformat()))
+        con.commit()
+        return text
+    except Exception as exc:
+        _backoff_until = time.monotonic() + _BACKOFF_SECONDS
+        log.warning("wire LLM writer failed (%s); template only, "
+                    "backing off %ss", type(exc).__name__,
+                    _BACKOFF_SECONDS)
+        return ""
+
+
 def model_configured() -> bool:
     """True when a model API key is set (any provider preset)."""
     return bool(os.environ.get("MODEL_API_KEY", "").strip())

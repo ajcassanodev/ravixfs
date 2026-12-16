@@ -26,6 +26,7 @@ from . import recap as _recap
 from . import telegram as _telegram
 from . import pick_actions as _pick_actions
 from . import vs_cpu as _vs_cpu
+from . import analytics as _analytics
 from shared import identity as _identity
 
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
@@ -1144,6 +1145,32 @@ def _news_body_for_window(con, season: int, week: int, w,
     The leaderboard shown is the week's as of this window's end."""
     entries = w["entries"]
     blocks = []
+    # Prime5 Wire AI paragraph (Adam, Dec 16, 2026): model-written
+    # story under the deterministic headline, grounded in the same
+    # facts; omitted entirely when no model is configured.
+    try:
+        wire = _recap.write_wire({
+            "season_year": season, "week": week,
+            "window_key": _window_key_str(w["key"]),
+            "window_label": w.get("label"), "is_final": is_final,
+            "headline": _headline_for_window(week, w, is_final, season),
+            "leaderboard": [{"name": e["name"], "points": e["points"]}
+                            for e in entries],
+            "window_gains": {n: g for n, g in w["gains"].items()
+                             if g > 0},
+            "top_players": [
+                {"name": p["name"], "points": p["pts"],
+                 "owners": sorted(p["owners"])}
+                for p in sorted(w["players"].values(),
+                                key=lambda d: d["pts"], reverse=True)
+                if p["pts"] > 0][:3],
+            "leg1_banked": [ev.get("member_name")
+                            for ev in (w.get("leg1") or [])],
+        }, con)
+    except Exception:
+        wire = ""
+    if wire:
+        blocks.append(wire)
     players = sorted(w["players"].values(), key=lambda d: d["pts"],
                      reverse=True)
     players = [p for p in players if p["pts"] > 0][:3]
@@ -1827,6 +1854,46 @@ def member_window_recap(con, member, season, week, pick_week,
     return {"label": label, "text": text, "vix_line": vix_line}
 
 
+def _week_analytics(con, season, pick_week, members):
+    """{member_name: analytics} for the open pick week, or {}.
+
+    Banked = points already scored this week; remaining = active
+    picks whose game has not kicked off, at their Adj projection.
+    """
+    try:
+        through = max(1, pick_week - 1)
+        rows = scoring.projections(con, season, through)
+        matchup.annotate_rows(con, season, pick_week, through, rows,
+                              scoring.scoring_map(con))
+        adj = {r["player_id"]: r.get("adj_pts", r["proj_pts"])
+               for r in rows}
+        now = datetime.now(timezone.utc)
+        field = []
+        for mid, name in members:
+            pts, lines = scoring.member_week_points(
+                con, mid, season, pick_week)
+            remaining = []
+            for pid, _pn, _pt, _src, _p, _st in lines:
+                ko = _db.player_kickoff(con, pid, season, pick_week)
+                if not ko:
+                    continue
+                try:
+                    ko_dt = datetime.fromisoformat(ko)
+                except (TypeError, ValueError):
+                    continue
+                if ko_dt.tzinfo is None:
+                    ko_dt = ko_dt.replace(tzinfo=timezone.utc)
+                if ko_dt > now and pid in adj:
+                    remaining.append((pid, adj[pid]))
+            field.append({"name": name, "banked": pts,
+                          "remaining": remaining})
+        if not any(m["remaining"] for m in field):
+            return {}
+        return _analytics.simulate(field)
+    except Exception:
+        return {}
+
+
 def _recap_card(con, member, season, pick_week, week_total, rank, total,
                 bonus, now=None, vs_cpu=None):
     """The dashboard recap card dict {label, text, strip}, or None when
@@ -1871,6 +1938,12 @@ def _recap_card(con, member, season, pick_week, week_total, rank, total,
                 "leg1_short": (challenge_label.replace(
                     " by one player", "") or None),
                 "leg1_banked": bool(bonus and bonus["leg1"]["banked"]),
+                # Analytics for the open week (Adam, Dec 16, 2026):
+                # win chance, beat-Vix chance, projection, projected
+                # finish. Model estimate; None once the week is done.
+                "analytics": _week_analytics(
+                    con, season, pick_week, members).get(mname),
+                "analytics_week": pick_week,
             },
         }
     return None

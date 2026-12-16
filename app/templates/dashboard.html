@@ -23,6 +23,16 @@
       <span>Your week so far <b>{{ "%.1f"|format(recap.strip.week_points) }}</b></span>
       {% if recap.strip.leg1_short %}<span>Leg 1 · <b>{{ recap.strip.leg1_short }}</b>{% if recap.strip.leg1_banked %} · banked ✓{% endif %}</span>{% endif %}
     </div>
+    {% if recap.strip.analytics %}
+    {% set a = recap.strip.analytics %}
+    <div class="recap-analytics">
+      <div class="ra-stat"><div class="ra-v">{{ a.win_pct }}%</div><div class="ra-l">Chance to win Week {{ recap.strip.analytics_week }}</div><div class="ra-bar"><i style="width:{{ a.win_pct }}%"></i></div></div>
+      {% if a.beat_vix_pct is not none %}<div class="ra-stat"><div class="ra-v">{{ a.beat_vix_pct }}%</div><div class="ra-l">Chance to beat Vix</div><div class="ra-bar"><i style="width:{{ a.beat_vix_pct }}%"></i></div></div>{% endif %}
+      <div class="ra-stat"><div class="ra-v">{{ "%.1f"|format(a.proj_total) }}</div><div class="ra-l">Your lineup projection</div></div>
+      <div class="ra-stat"><div class="ra-v">#{{ a.proj_rank }} of {{ a.field }}</div><div class="ra-l">Projected finish</div></div>
+    </div>
+    <div class="ra-note">Model estimate — rest of the week simulated from Adj projections.</div>
+    {% endif %}
     {% endif %}
     </div>
   </details>
@@ -390,6 +400,26 @@
         (s.leg1_banked ? ' · banked ✓' : '') + '</span>';
     }
     html += '</div>';
+    if (s.analytics) {
+      var a = s.analytics;
+      html += '<div class="recap-analytics">' +
+        '<div class="ra-stat"><div class="ra-v">' + a.win_pct + '%</div>' +
+        '<div class="ra-l">Chance to win Week ' + s.analytics_week + '</div>' +
+        '<div class="ra-bar"><i style="width:' + a.win_pct + '%"></i></div></div>';
+      if (a.beat_vix_pct !== null && a.beat_vix_pct !== undefined) {
+        html += '<div class="ra-stat"><div class="ra-v">' + a.beat_vix_pct + '%</div>' +
+          '<div class="ra-l">Chance to beat Vix</div>' +
+          '<div class="ra-bar"><i style="width:' + a.beat_vix_pct + '%"></i></div></div>';
+      }
+      html += '<div class="ra-stat"><div class="ra-v">' +
+        a.proj_total.toFixed(1) + '</div>' +
+        '<div class="ra-l">Your lineup projection</div></div>' +
+        '<div class="ra-stat"><div class="ra-v">#' + a.proj_rank +
+        ' of ' + a.field + '</div>' +
+        '<div class="ra-l">Projected finish</div></div></div>' +
+        '<div class="ra-note">Model estimate — rest of the week ' +
+        'simulated from Adj projections.</div>';
+    }
     if (bodyEl) bodyEl.innerHTML = html;
     recapEl.hidden = false;
   }

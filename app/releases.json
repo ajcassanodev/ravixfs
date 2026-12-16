@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-12-16",
+  "version": "2026-12-16.7",
+  "title": "Recap analytics + Prime5 Wire written by AI",
+  "notes": [
+   "MY RECAP now shows your chance to win the week, chance to beat Vix, lineup projection, and projected finish — simulated from Adj projections, updating as windows close",
+   "Prime5 Wire posts open with a written story under the headline, grounded in the same facts as the recap"
+  ]
+ },
+ {
+  "date": "2026-12-16",
   "version": "2026-12-16.6",
   "title": "Everyone has a record vs Vix — no opt-in",
   "notes": [
