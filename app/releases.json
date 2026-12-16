@@ -1,11 +1,20 @@
 [
  {
   "date": "2026-12-16",
+  "version": "2026-12-16.9",
+  "title": "Injury badges on the site",
+  "notes": [
+   "Questionable, doubtful, and out players now carry a Q, D, or OUT badge on MY PICKS, the live page, and projections \u2014 hover for the detail",
+   "Badges come from the same injury feed as the Telegram pick alerts and refresh through the week"
+  ]
+ },
+ {
+  "date": "2026-12-16",
   "version": "2026-12-16.8",
   "title": "Telegram week chances + injury pick alerts",
   "notes": [
    "New opt-in in settings: Week chances + pick alerts. After each set of games, your Telegram recap adds your chance to win the week and beat Vix",
-   "If one of your picks is listed questionable, doubtful, or out before lock, the bot suggests the best swap — applied only on your Confirm tap"
+   "If one of your picks is listed questionable, doubtful, or out before lock, the bot suggests the best swap \u2014 applied only on your Confirm tap"
   ]
  },
  {
@@ -13,14 +22,14 @@
   "version": "2026-12-16.7",
   "title": "Recap analytics + Prime5 Wire written by AI",
   "notes": [
-   "MY RECAP now shows your chance to win the week, chance to beat Vix, lineup projection, and projected finish — simulated from Adj projections, updating as windows close",
+   "MY RECAP now shows your chance to win the week, chance to beat Vix, lineup projection, and projected finish \u2014 simulated from Adj projections, updating as windows close",
    "Prime5 Wire posts open with a written story under the headline, grounded in the same facts as the recap"
   ]
  },
  {
   "date": "2026-12-16",
   "version": "2026-12-16.6",
-  "title": "Everyone has a record vs Vix — no opt-in",
+  "title": "Everyone has a record vs Vix \u2014 no opt-in",
   "notes": [
    "The vs-Vix record no longer needs opting in. Every member's record counts from Week 10, when the tracker began, and shows on standings for all"
   ]
@@ -46,7 +55,7 @@
   "version": "2026-12-16.3",
   "title": "MY RECAP is collapsible",
   "notes": [
-   "The recap card starts closed — tap MY RECAP to open it. It was taking up a lot of dashboard space"
+   "The recap card starts closed \u2014 tap MY RECAP to open it. It was taking up a lot of dashboard space"
   ]
  },
  {
@@ -54,7 +63,7 @@
   "version": "2026-12-16.2",
   "title": "CPU Smart is Vix everywhere",
   "notes": [
-   "Standings, ticker, League News, admin, and the vs record now say Vix — the old CPU Smart name is gone from the site, including in past League News posts"
+   "Standings, ticker, League News, admin, and the vs record now say Vix \u2014 the old CPU Smart name is gone from the site, including in past League News posts"
   ]
  },
  {
@@ -70,7 +79,7 @@
   "version": "2026-12-15.4",
   "title": "A proper hello for the Telegram bot",
   "notes": [
-   "If you haven't connected Telegram yet, you'll now get a short popup when you visit the site showing what the bot does — manage your picks by message, confirm every change with one tap — with a Connect button that links your account in one tap on Start. Don't have Telegram? The popup links straight to the free app in your phone's store",
+   "If you haven't connected Telegram yet, you'll now get a short popup when you visit the site showing what the bot does \u2014 manage your picks by message, confirm every change with one tap \u2014 with a Connect button that links your account in one tap on Start. Don't have Telegram? The popup links straight to the free app in your phone's store",
    "Not interested? 'Maybe later' puts it away for the visit, 'Don't show again' puts it away for good, and once you're connected it never appears again. Connecting also turns on window recaps, score alerts and lock warnings, all adjustable in the gear menu"
   ]
  },
@@ -79,7 +88,7 @@
   "version": "2026-12-15.3",
   "title": "Bot replies in seconds, not a minute",
   "notes": [
-   "Messaging the Telegram bot just got fast. Until now the bot only checked for your messages once a minute, so a reply could take most of that minute to arrive. Now Telegram delivers your message to the site the instant you send it, and the bot answers in a couple of seconds — you'll see it typing while it works out your request",
+   "Messaging the Telegram bot just got fast. Until now the bot only checked for your messages once a minute, so a reply could take most of that minute to arrive. Now Telegram delivers your message to the site the instant you send it, and the bot answers in a couple of seconds \u2014 you'll see it typing while it works out your request",
    "Everything else is unchanged: same commands, same Confirm tap before any change applies, same reminders, recaps and score alerts. If the instant delivery ever needs to be switched off, the once-a-minute check is still there as the fallback"
   ]
  },
@@ -88,7 +97,7 @@
   "version": "2026-12-15.2",
   "title": "Manage your picks by messaging the Telegram bot",
   "notes": [
-   "Connected Telegram members can now run their lineup from the chat: message the bot in plain words — 'add Boye Mafe', 'swap Rousseau for Parsons', 'drop Watt', 'who do I have', 'am I beating Vix' — and it answers or lines up the change. Replies land within about a minute",
+   "Connected Telegram members can now run their lineup from the chat: message the bot in plain words \u2014 'add Boye Mafe', 'swap Rousseau for Parsons', 'drop Watt', 'who do I have', 'am I beating Vix' \u2014 and it answers or lines up the change. Replies land within about a minute",
    "Nothing ever applies on its own. Every add, drop, swap or live sub comes back showing the exact change and your resulting lineup, with Confirm and Cancel buttons. The change only happens on your Confirm tap, it's re-checked against the lock and your pick cap at that moment, and an unconfirmed request expires on its own",
    "The bot warns you in the confirmation when a player you're adding is listed inactive or on bye, asks which player you mean when a name is ambiguous instead of guessing, and only takes orders from your connected Telegram account. Live subs by message follow the same rules as the site: same kickoff window, two per week"
   ]
@@ -98,7 +107,7 @@
   "version": "2026-12-15.1",
   "title": "Recap writer switches to OpenAI",
   "notes": [
-   "MY RECAP and Vix's line were built to be written by an AI model, but the provider's billing never cleared, so the composed fallback has been writing them. The writer now points at OpenAI (GPT-6 Luna) by default, with the provider, model and endpoint all switchable in the server settings — going back is a settings change, not a rebuild",
+   "MY RECAP and Vix's line were built to be written by an AI model, but the provider's billing never cleared, so the composed fallback has been writing them. The writer now points at OpenAI (GPT-6 Luna) by default, with the provider, model and endpoint all switchable in the server settings \u2014 going back is a settings change, not a rebuild",
    "Nothing else changes: same grounding rules (only the names and numbers from your actual window), same cache, and the composed fallback still covers any outage"
   ]
  },
@@ -107,9 +116,9 @@
   "version": "2026-12-12.11",
   "title": "Score alerts in Telegram",
   "notes": [
-   "Connected Telegram members now get a private message when one of their picks scores: 'SACK — David Bailey +2.0' with your running week total underneath, a 'Leg 1 banked ✓' flag on the play that banks it, and a note when the lead over Vix changes hands",
-   "Pick your level in the gear menu under Score alerts: Off, Big plays (sacks, turnovers, safeties, defensive TDs — the default), or Every score if you want the tackles too. A pick-six is one combined message, and several plays landing at once batch into a single message instead of a buzz each",
-   "Alerts are stint-aware — a subbed-out player's later plays never message you — and only plays after this release alert; nothing old is backfilled. The Telegram toggle in the gear menu still controls everything"
+   "Connected Telegram members now get a private message when one of their picks scores: 'SACK \u2014 David Bailey +2.0' with your running week total underneath, a 'Leg 1 banked \u2713' flag on the play that banks it, and a note when the lead over Vix changes hands",
+   "Pick your level in the gear menu under Score alerts: Off, Big plays (sacks, turnovers, safeties, defensive TDs \u2014 the default), or Every score if you want the tackles too. A pick-six is one combined message, and several plays landing at once batch into a single message instead of a buzz each",
+   "Alerts are stint-aware \u2014 a subbed-out player's later plays never message you \u2014 and only plays after this release alert; nothing old is backfilled. The Telegram toggle in the gear menu still controls everything"
   ]
  },
  {
@@ -117,9 +126,9 @@
   "version": "2026-12-12.10",
   "title": "Your recap, delivered to Telegram",
   "notes": [
-   "Connected Telegram members now get their personal MY RECAP and Vix's line as a private message after each set of games finishes — Thursday night, Sunday 1 PM, Sunday 4 PM, Sunday night, and the full-week final after Monday night. It's the same text as the dashboard card, with a link back to your dashboard",
+   "Connected Telegram members now get their personal MY RECAP and Vix's line as a private message after each set of games finishes \u2014 Thursday night, Sunday 1 PM, Sunday 4 PM, Sunday night, and the full-week final after Monday night. It's the same text as the dashboard card, with a link back to your dashboard",
    "Windows that finish late at night don't buzz your phone: anything closing after 11 PM ET is held until 8 AM the next morning, so the Sunday night recap arrives Monday morning and the week final on Tuesday morning",
-   "Only windows that close after this release are sent — nothing old is backfilled — and each recap sends exactly once. The Telegram toggle in the gear menu controls these too"
+   "Only windows that close after this release are sent \u2014 nothing old is backfilled \u2014 and each recap sends exactly once. The Telegram toggle in the gear menu controls these too"
   ]
  },
  {
@@ -143,9 +152,9 @@
   "version": "2026-12-12.7",
   "title": "Telegram messages replace text reminders",
   "notes": [
-   "The gear menu's text-reminder rows are now Telegram messages: tap Connect Telegram, hit Start once in Telegram, and Prime5 Alerts can message you privately — no phone number needed. Connected members get a toggle, a test message button, and Disconnect, all inside the menu",
+   "The gear menu's text-reminder rows are now Telegram messages: tap Connect Telegram, hit Start once in Telegram, and Prime5 Alerts can message you privately \u2014 no phone number needed. Connected members get a toggle, a test message button, and Disconnect, all inside the menu",
    "Connected members get a Thursday-morning message when picks are still open, naming the open slots and the first lock, plus a lock warning about an hour before a kickoff window while slots are open. Email reminders are unchanged, and the two never block each other",
-   "Nothing sends until the bot is configured on the server and you connect — until then the section simply doesn't appear"
+   "Nothing sends until the bot is configured on the server and you connect \u2014 until then the section simply doesn't appear"
   ]
  },
  {
@@ -153,7 +162,7 @@
   "version": "2026-12-12.6",
   "title": "MY RECAP, because it is",
   "notes": [
-   "The recap card is written for you alone — your picks, your Leg 1, your window — so the header now says MY RECAP instead of THE RECAP, and the card moved up to sit directly under the ticker, ahead of the status strip and donuts. Vix's line moved with it"
+   "The recap card is written for you alone \u2014 your picks, your Leg 1, your window \u2014 so the header now says MY RECAP instead of THE RECAP, and the card moved up to sit directly under the ticker, ahead of the status strip and donuts. Vix's line moved with it"
   ]
  },
  {
@@ -161,17 +170,17 @@
   "version": "2026-12-12.5",
   "title": "Settings menu renders on top again",
   "notes": [
-   "The new gear menu opened behind the page — the ticker, status strip, donuts and Recap card painted over it, leaving only slivers visible. The header now stacks above the page content, so the settings panel opens fully on top on every signed-in page, phone included. Nothing about the settings themselves changed"
+   "The new gear menu opened behind the page \u2014 the ticker, status strip, donuts and Recap card painted over it, leaving only slivers visible. The header now stacks above the page content, so the settings panel opens fully on top on every signed-in page, phone included. Nothing about the settings themselves changed"
   ]
  },
  {
   "date": "2026-12-12",
   "version": "2026-12-12.4",
-  "title": "Dashboard cleanup — and meet Vix",
+  "title": "Dashboard cleanup \u2014 and meet Vix",
   "notes": [
-   "The dashboard is shorter and reads top-down: a slim status strip with your rank, season points, week and next lock, the season and week donuts side by side, The Recap, then MY PICKS. Scoring detail and League & trend now sit in two closed sections at the bottom — tap to open them",
+   "The dashboard is shorter and reads top-down: a slim status strip with your rank, season points, week and next lock, the season and week donuts side by side, The Recap, then MY PICKS. Scoring detail and League & trend now sit in two closed sections at the bottom \u2014 tap to open them",
    "Pick reminders and auto-picks moved off the dashboard into the gear menu in the header, matching the baseball site. Same settings, same endpoints; saving confirms inside the menu without bouncing you around",
-   "CPU Smart has a name on the dashboard now: Vix. Your record against her lives in the status strip, Leg 2 reads Beat Vix, and she gets one dry line of her own inside The Recap card each window — written from the same grounded league facts, with the built-in writer as fallback if the AI is unreachable",
+   "CPU Smart has a name on the dashboard now: Vix. Your record against her lives in the status strip, Leg 2 reads Beat Vix, and she gets one dry line of her own inside The Recap card each window \u2014 written from the same grounded league facts, with the built-in writer as fallback if the AI is unreachable",
    "The bonus block is two compact leg lines instead of a banner plus track cards; the gamble banner still goes full-size when you have a choice to make. Scoring, subs, and pick rows are untouched"
   ]
  },
@@ -180,17 +189,17 @@
   "version": "2026-12-12.3",
   "title": "The Recap gets a Muse writer",
   "notes": [
-   "The dashboard Recap paragraph is now written by Muse, Meta's AI, from the same league facts the card has always used — window results, the week's lead, your Leg 1 status, picks still to come. The grounding rules are strict: only names and numbers from the league's actual results, nothing invented, and a tied lead still reads as a tie",
-   "Each member's paragraph is generated once per window and cached, so the dashboard's minute-by-minute refresh never re-asks the model; a corrected score rewrites it. If the AI is unreachable for any reason, the card falls back to the built-in writer from the last release — the card never breaks and never goes blank"
+   "The dashboard Recap paragraph is now written by Muse, Meta's AI, from the same league facts the card has always used \u2014 window results, the week's lead, your Leg 1 status, picks still to come. The grounding rules are strict: only names and numbers from the league's actual results, nothing invented, and a tied lead still reads as a tie",
+   "Each member's paragraph is generated once per window and cached, so the dashboard's minute-by-minute refresh never re-asks the model; a corrected score rewrites it. If the AI is unreachable for any reason, the card falls back to the built-in writer from the last release \u2014 the card never breaks and never goes blank"
   ]
  },
  {
   "date": "2026-12-12",
   "version": "2026-12-12.2",
-  "title": "The Recap — a written summary on your dashboard",
+  "title": "The Recap \u2014 a written summary on your dashboard",
   "notes": [
-   "New card between the ticker and MY PICKS: one paragraph recapping the most recent set of games — who headlined the window, what it did to the week's lead, your Leg 1 status, and whose picks are still to come. It rewrites itself each time a window closes (Thursday night, Sunday 1 PM, Sunday 4 PM, Sunday night, Monday night), and the Monday-night version is the full week recap with the season standings",
-   "Every number in the paragraph comes from the league's actual results — counted, stint-aware points, the same as every other scoring surface. The strip under it is yours: your points so far this week, the Leg 1 challenge, and your season rank. Before a week's first window closes it shows last week's final, labeled as such"
+   "New card between the ticker and MY PICKS: one paragraph recapping the most recent set of games \u2014 who headlined the window, what it did to the week's lead, your Leg 1 status, and whose picks are still to come. It rewrites itself each time a window closes (Thursday night, Sunday 1 PM, Sunday 4 PM, Sunday night, Monday night), and the Monday-night version is the full week recap with the season standings",
+   "Every number in the paragraph comes from the league's actual results \u2014 counted, stint-aware points, the same as every other scoring surface. The strip under it is yours: your points so far this week, the Leg 1 challenge, and your season rank. Before a week's first window closes it shows last week's final, labeled as such"
   ]
  },
  {
@@ -198,8 +207,8 @@
   "version": "2026-12-12.1",
   "title": "Guard against false \"Final\" labels",
   "notes": [
-   "Thursday's first live test of the Tank01 feed showed no quarter/clock and some picks marked \"Final\" mid-game — the poller was stamping games final from the schedule alone, including games it never saw live",
-   "A game is now only marked Final if the poller actually saw it live first; a game with no live state stays unlabeled and shows its kickoff time. This prevents false \"Final\" labels while the feed root cause is confirmed — scoring, subs, and the SUB-button fallback are untouched"
+   "Thursday's first live test of the Tank01 feed showed no quarter/clock and some picks marked \"Final\" mid-game \u2014 the poller was stamping games final from the schedule alone, including games it never saw live",
+   "A game is now only marked Final if the poller actually saw it live first; a game with no live state stays unlabeled and shows its kickoff time. This prevents false \"Final\" labels while the feed root cause is confirmed \u2014 scoring, subs, and the SUB-button fallback are untouched"
   ]
  },
  {
@@ -207,8 +216,8 @@
   "version": "2026-12-09.1",
   "title": "Live game states now come from Tank01",
   "notes": [
-   "ESPN's scoreboard returns HTTP 403 from the server (its IP is blocked), so the live feed was empty and the dashboard and live page could only show kickoff times — the poller now stores each game's state from the Tank01 box scores it already fetches, and the app reads those when ESPN comes back empty",
-   "Live games show their quarter and clock again (for example Q2 · 9:33), finished games show Final, and ESPN still wins whenever it has data — no extra API calls, and scoring, subs, and CPU Smart are untouched"
+   "ESPN's scoreboard returns HTTP 403 from the server (its IP is blocked), so the live feed was empty and the dashboard and live page could only show kickoff times \u2014 the poller now stores each game's state from the Tank01 box scores it already fetches, and the app reads those when ESPN comes back empty",
+   "Live games show their quarter and clock again (for example Q2 \u00b7 9:33), finished games show Final, and ESPN still wins whenever it has data \u2014 no extra API calls, and scoring, subs, and CPU Smart are untouched"
   ]
  },
  {
@@ -216,7 +225,7 @@
   "version": "2026-12-04.1",
   "title": "SUB button works even when the live feed is down",
   "notes": [
-   "The SUB button used to appear only when the live-score feed said the game was live — with the feed down (as in Week 12), no button ever showed. It now uses the same kickoff-window check the sub itself already uses: a game started within the last 4 hours counts as live",
+   "The SUB button used to appear only when the live-score feed said the game was live \u2014 with the feed down (as in Week 12), no button ever showed. It now uses the same kickoff-window check the sub itself already uses: a game started within the last 4 hours counts as live",
    "A real bye still shows no button, and the 2-subs-per-week limit is unchanged"
   ]
  },
@@ -225,7 +234,7 @@
   "version": "2026-12-02.1",
   "title": "Dashboard picks show kickoff times, not a false Bye",
   "notes": [
-   "A pick whose team was missing from the live-score feed showed 'Bye' even when the team plays that week — now it falls back to the kickoff time from the schedule, and only a team with no game at all shows Bye",
+   "A pick whose team was missing from the live-score feed showed 'Bye' even when the team plays that week \u2014 now it falls back to the kickoff time from the schedule, and only a team with no game at all shows Bye",
    "Same fix on the live page"
   ]
  },
@@ -234,7 +243,7 @@
   "version": "2026-12-01.2",
   "title": "Bonus cap counts earned picks, not just unspent ones",
   "notes": [
-   "Spending one bonus pick no longer shrinks the week's cap — if you earned 2 bonus picks, the cap stays 7 until the week ends, so the second one stays usable",
+   "Spending one bonus pick no longer shrinks the week's cap \u2014 if you earned 2 bonus picks, the cap stays 7 until the week ends, so the second one stays usable",
    "A bonus pick still needs a real unspent grant; nothing here creates a free slot"
   ]
  },
@@ -243,7 +252,7 @@
   "version": "2026-12-01.1",
   "title": "Live pick counts on the projections page",
   "notes": [
-   "Every player now shows a gold pill after their name — ×N picked — with how many members have selected them this week, updating live as members pick",
+   "Every player now shows a gold pill after their name \u2014 \u00d7N picked \u2014 with how many members have selected them this week, updating live as members pick",
    "CPU Smart and CPU Random don't count toward the totals, and a player nobody has picked shows no pill at all"
   ]
  },
@@ -252,7 +261,7 @@
   "version": "2026-11-27.1",
   "title": "CPU picks fill from Tuesday, not Thursday",
   "notes": [
-   "CPU Smart and CPU Random now get their picks from Tuesday 9 AM ET, when the pick week opens, instead of Thursday 9 AM — so a special week with an early first game (like Week 12's Wednesday-night opener) no longer strands them with no picks",
+   "CPU Smart and CPU Random now get their picks from Tuesday 9 AM ET, when the pick week opens, instead of Thursday 9 AM \u2014 so a special week with an early first game (like Week 12's Wednesday-night opener) no longer strands them with no picks",
    "The fill still stops at the week's first kickoff and only fills slots that are empty, so nothing changes for normal weeks"
   ]
  },
@@ -262,7 +271,7 @@
   "title": "Completed challenges join the headlines",
   "notes": [
    "When a member clears the week's challenge it now shows up live in the ticker as COMPLETED CHALLENGE, gets a quick Prime5 Wire announcement, and folds into that window's headline once the games are final",
-   "The wording is mixed up so it doesn't read the same every time — first to clear it, joins him, clears it with room to spare — and it never flickers on refresh"
+   "The wording is mixed up so it doesn't read the same every time \u2014 first to clear it, joins him, clears it with room to spare \u2014 and it never flickers on refresh"
   ]
  },
  {
@@ -270,8 +279,8 @@
   "version": "2026-11-21.4",
   "title": "Leg 2 now needs Leg 1 first",
   "notes": [
-   "Bonus picks are now a real two-leg chase: beating CPU Smart only pays if you also cleared the week's Leg 1 challenge — without Leg 1 banked, Leg 2 is locked and pays nothing",
-   "The gamble works as before once Leg 1 is banked: cash out for 1 guaranteed, or ride it — beat CPU Smart for 2, lose and take 0",
+   "Bonus picks are now a real two-leg chase: beating CPU Smart only pays if you also cleared the week's Leg 1 challenge \u2014 without Leg 1 banked, Leg 2 is locked and pays nothing",
+   "The gamble works as before once Leg 1 is banked: cash out for 1 guaranteed, or ride it \u2014 beat CPU Smart for 2, lose and take 0",
    "Takes effect from Week 11's judging at the Tuesday rollover; Week 10's grants were already issued and spent, so nothing changes retroactively"
   ]
  },
@@ -280,18 +289,18 @@
   "version": "2026-11-21.3",
   "title": "Ticker headline restored (seed fix)",
   "notes": [
-   "The headline change in 2026-11-21.2 accidentally blanked the ticker headline — this restores it, with the new voices and the tie fix intact",
+   "The headline change in 2026-11-21.2 accidentally blanked the ticker headline \u2014 this restores it, with the new voices and the tie fix intact",
    "Thursday's window now reads as the tie it is ('dead heat at the top'), and new windows keep rotating through different voices instead of reading the same every week"
   ]
  },
  {
   "date": "2026-11-21",
   "version": "2026-11-21.2",
-  "title": "Ticker headlines get variety — and stop claiming a lead on a tie",
+  "title": "Ticker headlines get variety \u2014 and stop claiming a lead on a tie",
   "notes": [
-   "Ticker headlines now rotate through different voices for each situation — a lead change, a growing lead, a break-the-tie moment — so they stop reading the same every week",
+   "Ticker headlines now rotate through different voices for each situation \u2014 a lead change, a growing lead, a break-the-tie moment \u2014 so they stop reading the same every week",
    "Finals read their margin: a 0.9-point win sounds like a squeaker ('survives by a hair'), a runaway sounds like one ('cruises past')",
-   "Fixed: a tied top no longer reads as a sole lead — Thursday's window had CPU Smart tied with Chris at 6.4 but the headline said Smart was on top early; tied leaders now read as tied ('dead heat at the top')",
+   "Fixed: a tied top no longer reads as a sole lead \u2014 Thursday's window had CPU Smart tied with Chris at 6.4 but the headline said Smart was on top early; tied leaders now read as tied ('dead heat at the top')",
    "Old News posts keep the headline they were published with; the new voices apply to new windows going forward"
   ]
  },
@@ -300,9 +309,9 @@
   "version": "2026-11-21.1",
   "title": "Vs-CPU record counts closed weeks only",
   "notes": [
-   "Your record vs CPU Smart now counts closed weeks only — an open week no longer shows up as a loss while your picks are still to play",
+   "Your record vs CPU Smart now counts closed weeks only \u2014 an open week no longer shows up as a loss while your picks are still to play",
    "The cause: once Thursday's game landed in the finals feed, the open week looked closed to the tracker, so it judged partial scores (0.0 'so far' vs Smart's 6.4 banked Thursday)",
-   "Week 11 now shows '—' in your record until the week closes at the Tuesday rollover; your Week 10 win stands, so the record reads 1-0-0"
+   "Week 11 now shows '\u2014' in your record until the week closes at the Tuesday rollover; your Week 10 win stands, so the record reads 1-0-0"
   ]
  },
  {
@@ -310,10 +319,10 @@
   "version": "2026-11-16.1",
   "title": "Leg 1 gets easier: a new weekly challenge pool",
   "notes": [
-   "The weekly Leg 1 challenge pool is rebuilt around challenges you can actually hit: 5+ tackles, 1+ turnover play, 1+ sack, 4+ solo tackles, 1+ pass defended, or 4+ tackles — each one lands about 60-80% of weeks for a five-pick lineup",
+   "The weekly Leg 1 challenge pool is rebuilt around challenges you can actually hit: 5+ tackles, 1+ turnover play, 1+ sack, 4+ solo tackles, 1+ pass defended, or 4+ tackles \u2014 each one lands about 60-80% of weeks for a five-pick lineup",
    "The old pool's near-impossible draws are gone (3+ sacks hit about 3% of weeks, 15+ tackles about never), and anything under a 50% chance was cut",
    "A turnover play is new: one player recording an interception, a forced fumble, or a fumble recovery all count toward the same challenge",
-   "Solo tackles and passes defended only register once the final stats land (usually Tuesday) — the live feed doesn't carry them, so those two challenges won't flip live during games. They score no points; they exist only for Leg 1"
+   "Solo tackles and passes defended only register once the final stats land (usually Tuesday) \u2014 the live feed doesn't carry them, so those two challenges won't flip live during games. They score no points; they exist only for Leg 1"
   ]
  },
  {
@@ -321,10 +330,10 @@
   "version": "2026-11-10.2",
   "title": "Standings vs-CPU tracker: your record against the machine",
   "notes": [
-   "Standings cards now show your record vs CPU Smart (W-L), your Ties, and your streak — W2, L3, or Tie when your last week was a tie",
-   "Opt in from your dashboard: accept the challenge and your record is tracked from that week on — no backfill, and ties never count as a win or loss",
+   "Standings cards now show your record vs CPU Smart (W-L), your Ties, and your streak \u2014 W2, L3, or Tie when your last week was a tie",
+   "Opt in from your dashboard: accept the challenge and your record is tracked from that week on \u2014 no backfill, and ties never count as a win or loss",
    "Each week compares your base score against Smart's (the same comparison as the Leg 2 bonus); tap any member's name to see their record and the weekly W/L/T breakdown",
-   "CPU Smart's own row stays blank — it is the machine. CPU Random carries its own record vs Smart like any other member"
+   "CPU Smart's own row stays blank \u2014 it is the machine. CPU Random carries its own record vs Smart like any other member"
   ]
  },
  {
@@ -332,7 +341,7 @@
   "version": "2026-11-10.1",
   "title": "CPU Smart gets sharper: recency guard + dead-slot subs",
   "notes": [
-   "Smart no longer picks a player who hasn't played in 2+ weeks — a stale star on season averages can't take a slot (a single bye week is fine)",
+   "Smart no longer picks a player who hasn't played in 2+ weeks \u2014 a stale star on season averages can't take a slot (a single bye week is fine)",
    "A Smart pick still scoreless at halftime is treated as a dead slot: Smart swaps in the best live same-window replacement when its remaining projection clears the bar",
    "Same limits as always: 2 subs a week, same kickoff window, no re-entry, at most one sub per poller cycle",
    "Every dead-slot swap is logged, so the learning loop finally has decisions to learn from and the margin can start tuning"
@@ -343,12 +352,12 @@
   "version": "2026-11-06.1",
   "title": "Bonus picks for Week 10: the 2-leg challenge + gamble",
   "notes": [
-   "Every week has one challenge, the same for every member, drawn when the Tuesday pick window opens — one of your 5 base picks has to hit the number (10+/15+ tackles, 2+/3+ sacks, 1+ forced fumble, interception, recovery, or defensive TD)",
+   "Every week has one challenge, the same for every member, drawn when the Tuesday pick window opens \u2014 one of your 5 base picks has to hit the number (10+/15+ tackles, 2+/3+ sacks, 1+ forced fumble, interception, recovery, or defensive TD)",
    "Leg 2: beat CPU Smart's weekly total and earn a second bonus pick. Tie earns nothing, and bonus picks never count toward either leg",
    "Bank Leg 1 and choose: Cash Out keeps 1 bonus pick guaranteed, or Ride it for 2 if you beat Smart and 0 if you don't. Default is cash out; the choice locks at the final kickoff (MNF)",
-   "Bonus picks are usable the following week only — the pick-page cap rises 5 to 6 (1 earned) or 7 (2 earned). Bonus slots are dashed gold, tagged BONUS, and score like any pick; unused ones expire",
+   "Bonus picks are usable the following week only \u2014 the pick-page cap rises 5 to 6 (1 earned) or 7 (2 earned). Bonus slots are dashed gold, tagged BONUS, and score like any pick; unused ones expire",
    "The dashboard shows the live challenge with per-leg % chances (estimates), a Checkpoint track, and the gamble banner with a slow glow while the choice sits unmade; Leg 1 banking flashes once",
-   "Standings rows carry a gold bonus chip (season bonus picks earned); tapping a member opens their card — bonus earned, points off bonuses, subs used with success rate, best week, weekly breakdown",
+   "Standings rows carry a gold bonus chip (season bonus picks earned); tapping a member opens their card \u2014 bonus earned, points off bonuses, subs used with success rate, best week, weekly breakdown",
    "Bonus earns and uses are written to the audit log (bonus_earned / bonus_used), so the why-my-score-changed view explains them"
   ]
  },
@@ -357,7 +366,7 @@
   "version": "2026-10-30.4",
   "title": "Weekly audit digest: every week's audit log, emailed to the Ravix inbox",
   "notes": [
-   "Every Tuesday 9:00-9:15 AM ET, the poller emails info@ravixfs.com a digest of the just-closed week's audit events — one email per week, never twice",
+   "Every Tuesday 9:00-9:15 AM ET, the poller emails info@ravixfs.com a digest of the just-closed week's audit events \u2014 one email per week, never twice",
    "Counts by kind for everything, with full lines for corrections, feed switches, subs, re-picks, and admin actions; high-volume stat observations and pick locks appear as counts only",
    "Tripwire verdict included: clean, flagged count, or not yet armed",
    "First send: Tuesday Nov 3 for Week 8 (the audit log starts Oct 30, so Week 8 covers Oct 30 onward only)"
@@ -372,7 +381,7 @@
    "Tap any member for their card: pick link with Copy, one-tap email pick-link reminder, per-member auto-picks (Off / Random / Smart), test flag, and deactivate with a confirm step",
    "Per-member auto-picks replace the global method card: existing members keep the method they were running under; new members start Off until the admin sets them",
    "Deactivated members are hidden from standings and the ticker, get no reminders, and can't pick or sub; history stays in the record and reactivation restores them",
-   "The dashboard refreshes every 10 seconds — cards, members, and activity update in place without reloading",
+   "The dashboard refreshes every 10 seconds \u2014 cards, members, and activity update in place without reloading",
    "Add member moves to a + button popup (name + test flag); scoring config moves to a popup carrying the recalculates-all-weeks warning"
   ]
  },
@@ -390,9 +399,9 @@
   "version": "2026-10-30.1",
   "title": "Unified audit system: every point movement has a cause",
   "notes": [
-   "New append-only audit log records every point-affecting event with its cause: picks, locks, subs, re-picks, feed observations, corrections, and feed switches. The log starts with this release and grows forward — no scoring computation changed",
+   "New append-only audit log records every point-affecting event with its cause: picks, locks, subs, re-picks, feed observations, corrections, and feed switches. The log starts with this release and grows forward \u2014 no scoring computation changed",
    "Dashboard gains a 'Why my score changed' section under MY PICKS: your own pick and stat movements in plain language, newest first, refreshed with the 60-second poll",
-   "Tap any pick row on the dashboard for its lock receipt — picked-at, locked-at, source (You or AUTO), and sub history. A standalone Pick history page (linked from MY PICKS) archives every week the same way",
+   "Tap any pick row on the dashboard for its lock receipt \u2014 picked-at, locked-at, source (You or AUTO), and sub history. A standalone Pick history page (linked from MY PICKS) archives every week the same way",
    "New Corrections feed lists every correction that moved a scored total, newest first, with a YOUR PICKS badge when it touches your lineup. Tackle corrections appear here even though they never hit the ticker",
    "New How scoring works page: the scoring table, lock rules, and corrections policy, linked from the dashboard. The admin audit view shows the full log with week/kind/member filters, plus a tripwire that surfaces any score write since the log began with no recorded cause"
   ]
@@ -402,9 +411,9 @@
   "version": "2026-10-29.3",
   "title": "CPU Smart learns from its own calls",
   "notes": [
-   "Every Smart decision now goes into a learning ledger with its predicted edge, and once its week closes the actual net is settled against it — live subs graded like the recaps grade yours, re-picks by full-week points gained vs standing pat",
-   "After each closed week the margin auto-tunes from the cumulative record: if Smart's predicted edges keep running ahead of actual nets, the margin rises and Smart demands more evidence before acting; if it keeps underpromising, the margin falls. Moves are capped at 0.25 per week inside a 0.5–2.0 band, and tuning starts after 6 judged calls",
-   "Watch it on the admin participation page, under Live substitutions. Forced inactive/bye moves don't count as judgments — only calls Smart chose to make"
+   "Every Smart decision now goes into a learning ledger with its predicted edge, and once its week closes the actual net is settled against it \u2014 live subs graded like the recaps grade yours, re-picks by full-week points gained vs standing pat",
+   "After each closed week the margin auto-tunes from the cumulative record: if Smart's predicted edges keep running ahead of actual nets, the margin rises and Smart demands more evidence before acting; if it keeps underpromising, the margin falls. Moves are capped at 0.25 per week inside a 0.5\u20132.0 band, and tuning starts after 6 judged calls",
+   "Watch it on the admin participation page, under Live substitutions. Forced inactive/bye moves don't count as judgments \u2014 only calls Smart chose to make"
   ]
  },
  {
@@ -413,7 +422,7 @@
   "title": "CPU Smart can re-pick before lockout",
   "notes": [
    "Smart now has full pre-kickoff freedom: any pick whose game hasn't started can move. An inactive or bye pick always moves to the best available unstarted player; an active pick moves only when another available player's Adj beats its own by a full point or more",
-   "Re-picks are free and unlimited like members' pre-kickoff edits, and they can cross kickoff windows — the 1.0-point margin is what keeps Smart from churning on noise. CPU Random is untouched"
+   "Re-picks are free and unlimited like members' pre-kickoff edits, and they can cross kickoff windows \u2014 the 1.0-point margin is what keeps Smart from churning on noise. CPU Random is untouched"
   ]
  },
  {
@@ -422,7 +431,7 @@
   "title": "CPU Smart manages its own lineup",
   "notes": [
    "CPU Smart now makes its own substitution decisions in real games: while a game is live it compares each picked player's projected remaining points with the best same-window replacement and swaps when the replacement leads by a full point or more",
-   "Same member rules: 2 subs a week, same kickoff window, both games live, no re-entry, and the benched player keeps banked points — Smart's swaps show up in the ticker, window recaps, and the admin Live substitutions section just like yours",
+   "Same member rules: 2 subs a week, same kickoff window, both games live, no re-entry, and the benched player keeps banked points \u2014 Smart's swaps show up in the ticker, window recaps, and the admin Live substitutions section just like yours",
    "Before kickoff, a Smart pick confirmed inactive gets a free edit to the best same-window player instead of burning a sub; CPU Random is untouched"
   ]
  },
@@ -431,7 +440,7 @@
   "version": "2026-10-25.6",
   "title": "Published reports now get correction blocks",
   "notes": [
-   "When a big-play stat drops after a window's report is out (an overturned fumble, a corrected sack), the live poller records it and the report gains a timestamped Correction block with the old → new numbers — the original post is never rewritten",
+   "When a big-play stat drops after a window's report is out (an overturned fumble, a corrected sack), the live poller records it and the report gains a timestamped Correction block with the old \u2192 new numbers \u2014 the original post is never rewritten",
    "A red CORRECTION item scrolls in the ticker linking to the amended post until the next window's report goes out; tackle-only adjustments keep flowing into totals silently"
   ]
  },
@@ -441,7 +450,7 @@
   "title": "Window reports now grade your substitutions",
   "notes": [
    "Each window recap gains a Substitutions section: every swap in that window with what the replacement scored since entering, what the benched player scored after, and a Paid off / Wash / Backfired verdict on the net",
-   "Once a window's report is out, that window's SUB notifications leave the ticker — the report is the record now, and later windows' subs keep scrolling until their report goes out"
+   "Once a window's report is out, that window's SUB notifications leave the ticker \u2014 the report is the record now, and later windows' subs keep scrolling until their report goes out"
   ]
  },
  {
@@ -449,7 +458,7 @@
   "version": "2026-10-25.4",
   "title": "Substitutions now headline the ticker",
   "notes": [
-   "Every completed substitution scrolls through the ticker with a SUB tag — who subbed, who went out, who came in, and the game clock — right alongside the window headline and the rest of the news",
+   "Every completed substitution scrolls through the ticker with a SUB tag \u2014 who subbed, who went out, who came in, and the game clock \u2014 right alongside the window headline and the rest of the news",
    "The ticker refresh picks new subs up automatically, so they appear within a few minutes of the swap"
   ]
  },
@@ -459,7 +468,7 @@
   "title": "Scoring popups now respect substitutions too",
   "notes": [
    "The YOUR PICK badge on live scoring popups follows the same rule as the scoring summary: a subbed-out player's later plays no longer badge as yours, and a replacement's plays badge from the moment he enters",
-   "Replacements' big plays now pop up league-wide as well — before this, only original picks ever appeared"
+   "Replacements' big plays now pop up league-wide as well \u2014 before this, only original picks ever appeared"
   ]
  },
  {
@@ -476,7 +485,7 @@
   "version": "2026-10-25.1",
   "title": "MY PICKS rows back to a single line",
   "notes": [
-   "The SUB button now sits on the pick row itself, next to the points, instead of on a second line underneath — each player takes exactly the same height as when you first make your picks",
+   "The SUB button now sits on the pick row itself, next to the points, instead of on a second line underneath \u2014 each player takes exactly the same height as when you first make your picks",
    "Subbed-out players show a compact OUT tag; the swap detail (who came in, when, points banked) stays in the history line under the header"
   ]
  },
@@ -485,8 +494,8 @@
   "version": "2026-10-23.5",
   "title": "League News: recaps you can reply to",
   "notes": [
-   "NEW: League News (in the top nav) — every set of games gets its own recap post: top performers, who scored, and the week leaderboard at that moment",
-   "The ticker headline now links straight to its post — tap it to read the recap and join the conversation",
+   "NEW: League News (in the top nav) \u2014 every set of games gets its own recap post: top performers, who scored, and the week leaderboard at that moment",
+   "The ticker headline now links straight to its post \u2014 tap it to read the recap and join the conversation",
    "Members can reply to any post; commissioner posts (rule changes, announcements) appear there too, marked in gold"
   ]
  },
@@ -495,8 +504,8 @@
   "version": "2026-10-23.4",
   "title": "Ticker headlines after every set of games",
   "notes": [
-   "NEW: the points ticker now carries a HEADLINE after the week scores — written automatically from the game data, no typing by anyone",
-   "It swaps after each set of games: Thursday night, Sunday 1 PM, Sunday 4 PM, Sunday night, and Monday night — naming the window's top player and what happened to the week's lead",
+   "NEW: the points ticker now carries a HEADLINE after the week scores \u2014 written automatically from the game data, no typing by anyone",
+   "It swaps after each set of games: Thursday night, Sunday 1 PM, Sunday 4 PM, Sunday night, and Monday night \u2014 naming the window's top player and what happened to the week's lead",
    "After the last game it becomes the WEEK FINAL headline with the winner's score"
   ]
  },
@@ -505,7 +514,7 @@
   "version": "2026-10-23.3",
   "title": "Scoring summary on your dashboard",
   "notes": [
-   "NEW: a Scoring Summary card sits right under MY PICKS — every scoring play by your players this week, newest first, so you can review what the popups showed after they fade",
+   "NEW: a Scoring Summary card sits right under MY PICKS \u2014 every scoring play by your players this week, newest first, so you can review what the popups showed after they fade",
    "Big plays (sacks, interceptions, forced fumbles and more) are listed one by one; tackles are grouped per player so the list stays readable",
    "The card refreshes on its own while games are live, just like the rest of your dashboard"
   ]
@@ -513,9 +522,9 @@
  {
   "date": "2026-10-23",
   "version": "2026-10-23.2",
-  "title": "Player status chips — see who's ready and who's out",
+  "title": "Player status chips \u2014 see who's ready and who's out",
   "notes": [
-   "Every player now carries a status chip wherever his name appears — the projections page, your dashboard picks, and the live page",
+   "Every player now carries a status chip wherever his name appears \u2014 the projections page, your dashboard picks, and the live page",
    "Green Ready means he's active and available; IR, Inactive and PUP chips flag the players who can't score for you this week",
    "Status comes from the official league roster feed and refreshes automatically, so a mid-week injury shows up on your own lineup too"
   ]
@@ -526,7 +535,7 @@
   "title": "Substitution engagement report for the commissioner",
   "notes": [
    "The admin participation report now tracks the Week 7 substitution feature: who used their subs, when each swap happened, the points banked, what the replacement earned, and whether the swap gained points",
-   "It also follows the flow — how many members opened the sub screen and reached the confirm step — so we can see if the feature is easy to find and use"
+   "It also follows the flow \u2014 how many members opened the sub screen and reached the confirm step \u2014 so we can see if the feature is easy to find and use"
   ]
  },
  {
@@ -534,8 +543,8 @@
   "version": "2026-10-20.1",
   "title": "Week 7: live substitutions are here",
   "notes": [
-   "NEW: live substitutions — swap a player mid-game, up to 2 per week. The two dashes in your MY PICKS header on the dashboard are your subs, like timeouts: lit means one is still in your pocket",
-   "The replacement must come from the same kickoff window, and his points start counting from the moment he enters — the player you take out keeps the points he already banked",
+   "NEW: live substitutions \u2014 swap a player mid-game, up to 2 per week. The two dashes in your MY PICKS header on the dashboard are your subs, like timeouts: lit means one is still in your pocket",
+   "The replacement must come from the same kickoff window, and his points start counting from the moment he enters \u2014 the player you take out keeps the points he already banked",
    "Tap SUB on any live pick, choose the replacement, and confirm (subs can't be undone, so the dashboard asks first)",
    "Top Performers on the dashboard now shows the week's top 5"
   ]
@@ -545,7 +554,7 @@
   "version": "2026-10-14.6",
   "title": "Test-member cards get the full standings treatment",
   "notes": [
-   "The Test members section now shows behind-leader, avg/week, and weekly movement (▲/▼) just like the main standings"
+   "The Test members section now shows behind-leader, avg/week, and weekly movement (\u25b2/\u25bc) just like the main standings"
   ]
  },
  {
@@ -553,7 +562,7 @@
   "version": "2026-10-14.5",
   "title": "Standings show weekly movement",
   "notes": [
-   "Standings cards now show how many spots each member moved this week (▲2, ▼1)",
+   "Standings cards now show how many spots each member moved this week (\u25b22, \u25bc1)",
    "Hover the arrow for the full story"
   ]
  },
@@ -572,9 +581,9 @@
   "version": "2026-10-14.3",
   "title": "No more draft: pick 5 every week",
   "notes": [
-   "The draft is gone — every week you pick 5 fresh players from the open pool, no locked players, no trades",
+   "The draft is gone \u2014 every week you pick 5 fresh players from the open pool, no locked players, no trades",
    "Picks are made on the projections page; your pick link now shows a My-picks summary",
-   "Dashboard My-picks card has an ✎ edit icon that jumps to the projections page",
+   "Dashboard My-picks card has an \u270e edit icon that jumps to the projections page",
    "Standings cards now show points behind the leader and average points per week",
    "Standings link always shows the standings; your dashboard moved to the Dashboard link"
   ]
@@ -582,7 +591,7 @@
  {
   "date": "2026-10-14",
   "notes": [
-   "Staging is now locked to personal staging pick links — no shared key, no extra login",
+   "Staging is now locked to personal staging pick links \u2014 no shared key, no extra login",
    "New Release notes page: every version's changes in one place (this page)",
    "Opening your staging pick link, pasting it on the lock page, or ?token= all unlock staging for 180 days"
   ],
@@ -646,7 +655,7 @@
    "Mobile tap targets bumped to 44px minimum",
    "SMS pick reminders, Thursday 9:00-9:15 AM ET, opt-in only",
    "Matchup-adjusted projections + explainable matchup badges",
-   "Projections recognizes you from your pick link — no token to paste"
+   "Projections recognizes you from your pick link \u2014 no token to paste"
   ],
   "title": "Prime5 rebrand, reminders & matchup intelligence",
   "version": "2026-10-09.1"

@@ -287,6 +287,23 @@ def status_chip(status):
     return {"label": labels.get(s, s.title()), "kind": "warn"}
 
 
+def injury_chip(designation, detail=""):
+    """Chip for a Tank01 injury designation (Adam, Dec 16, 2026).
+
+    Questionable/doubtful/out override the roster Ready chip on the
+    dashboard, live page, and projections; detail (body part) rides
+    along as the hover title. Returns None when no designation.
+    """
+    d = (designation or "").strip().lower()
+    kinds = {"questionable": ("Q", "warn"), "doubtful": ("D", "warn"),
+             "out": ("OUT", "out")}
+    if d not in kinds:
+        return None
+    label, kind = kinds[d]
+    title = d.title() + (f" — {detail}" if detail else "")
+    return {"label": label, "kind": kind, "title": title}
+
+
 def projections(con, season: int, through_week: int):
     """Per-player projected weekly Prime5 points.
 

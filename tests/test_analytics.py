@@ -97,3 +97,13 @@ class TestInjuryRows(unittest.TestCase):
              "field": 7}, 15)
         self.assertIn("Chance to win Week 15: 41%", text)
         self.assertIn("beat Vix: 44%", text)
+
+
+def test_injury_chip_labels():
+    from app import scoring
+    assert scoring.injury_chip("questionable", "knee") == {
+        "label": "Q", "kind": "warn", "title": "Questionable — knee"}
+    assert scoring.injury_chip("Doubtful")["label"] == "D"
+    assert scoring.injury_chip("out", "shoulder")["kind"] == "out"
+    assert scoring.injury_chip("") is None
+    assert scoring.injury_chip(None) is None

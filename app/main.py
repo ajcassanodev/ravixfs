@@ -2509,6 +2509,7 @@ def _dashboard_context(con, request):
     except Exception:
         _names = {}
     receipts = []
+    injuries = _injuries_map(con)
     for st in stints:
         pid, pname, pteam = st["player_id"], st["name"], st["team"]
         pts = st["points"]
@@ -2525,7 +2526,8 @@ def _dashboard_context(con, request):
         picks.append({
             "name": pname, "team": pteam, "src": st["source"],
             "player_id": pid, "points": pts, "status": status, "label": label,
-            "chip": scoring.status_chip(prow["status"] if prow else ""),
+            "chip": injuries.get(pid) or scoring.status_chip(
+                prow["status"] if prow else ""),
             "auto": st.get("pick_source") == "auto",
             "is_bonus": bool(bonus_map.get(pid, False)),
             "subbed_out": not st["active"],
@@ -2966,6 +2968,21 @@ def _et_kickoff_label(ko_iso: str) -> str:
         return ""
 
 
+
+def _injuries_map(con):
+    """player_id -> injury chip from Tank01 designations (Dec 16, 2026).
+
+    Empty when the table does not exist yet (first poll creates it).
+    """
+    try:
+        return {r["player_id"]: scoring.injury_chip(r["designation"],
+                                                     r["detail"] or "")
+                for r in con.execute(
+                    "SELECT player_id, designation, detail "
+                    "FROM player_injuries")}
+    except Exception:
+        return {}
+
 def _pick_game_label(team, states, kickoff_utc):
     """(status, label) for one picked player's game.
 
@@ -3027,6 +3044,7 @@ def live_view(request: Request):
     feed_down = not states
     members = []
     live_count = 0
+    injuries = _injuries_map(con)
     for m in con.execute("SELECT id, name FROM members ORDER BY name"):
         total, lines = scoring.member_week_points(con, m["id"], season, week)
         picks = []
@@ -3041,7 +3059,8 @@ def live_view(request: Request):
             picks.append({
                 "name": pname, "team": pteam, "src": src,
                 "points": pts, "status": status, "label": label,
-                "chip": scoring.status_chip(prow["status"] if prow else ""),
+                "chip": injuries.get(pid) or scoring.status_chip(
+                    prow["status"] if prow else ""),
             })
         members.append({"name": m["name"], "total": total, "picks": picks})
     members.sort(key=lambda e: e["total"], reverse=True)
@@ -4374,9 +4393,10 @@ def _projections_context(con, request, token="", sort="proj", dir="",
         (season, week))})
     # per-row pick state for the template
     counts = _pick_counts(con, season, week)
+    injuries = _injuries_map(con)
     for r in rows:
         pid = r["player_id"]
-        r["chip"] = scoring.status_chip(r["status"])
+        r["chip"] = injuries.get(pid) or scoring.status_chip(r["status"])
         r["pick_count"] = counts.get(pid, 0)
         if pid in picked_ids:
             r["state"] = "picked"
@@ -4393,6 +4413,7 @@ def _projections_context(con, request, token="", sort="proj", dir="",
         ko = _db.player_kickoff(con, p["player_id"], season, week)
         pick_kos.append({"name": p["name"], "team": p["team"],
                          "player_id": p["player_id"],
+                         "chip": injuries.get(p["player_id"]),
                          "is_bonus": bool(p["is_bonus"]),
                          "started": _ko_started(ko) if ko else False})
     return {
