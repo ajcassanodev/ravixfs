@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-12-16",
+  "version": "2026-12-16.8",
+  "title": "Telegram week chances + injury pick alerts",
+  "notes": [
+   "New opt-in in settings: Week chances + pick alerts. After each set of games, your Telegram recap adds your chance to win the week and beat Vix",
+   "If one of your picks is listed questionable, doubtful, or out before lock, the bot suggests the best swap — applied only on your Confirm tap"
+  ]
+ },
+ {
+  "date": "2026-12-16",
   "version": "2026-12-16.7",
   "title": "Recap analytics + Prime5 Wire written by AI",
   "notes": [

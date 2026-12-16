@@ -141,6 +141,11 @@ def ensure_tables(con) -> None:
         # Big plays is the default for connected members.
         con.execute("ALTER TABLE members ADD COLUMN telegram_alert_level "
                     "TEXT NOT NULL DEFAULT 'big'")
+    if "telegram_analytics_opt_in" not in cols:
+        # Week-chances + pick alerts (Adam, Dec 16, 2026). Opt-in,
+        # off by default.
+        con.execute("ALTER TABLE members ADD COLUMN "
+                    "telegram_analytics_opt_in INTEGER NOT NULL DEFAULT 0")
     if "telegram_popup_dismissed" not in cols:
         # Connect-popup "Don't show again" (2026-12-15.4). Permanent
         # per-member dismissal; connected members never see the
@@ -175,6 +180,12 @@ def ensure_tables(con) -> None:
         "chat_id TEXT NOT NULL, action TEXT NOT NULL, "
         "status TEXT NOT NULL DEFAULT 'pending', "
         "created_at TEXT NOT NULL, expires_at TEXT NOT NULL)")
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS telegram_injury_alerts ("
+        "season INTEGER NOT NULL, week INTEGER NOT NULL, "
+        "member_id INTEGER NOT NULL, player_id TEXT NOT NULL, "
+        "designation TEXT NOT NULL, sent_at TEXT NOT NULL, "
+        "PRIMARY KEY (season, week, member_id, player_id, designation))")
     con.execute(
         "CREATE TABLE IF NOT EXISTS telegram_score_alerts ("
         "member_id INTEGER NOT NULL REFERENCES members(id), "
@@ -519,6 +530,121 @@ def _connected_members(con):
     ).fetchall()
 
 
+_INJURY_DESIGNATIONS = ("questionable", "doubtful", "out")
+
+
+def run_injury_alerts(con, season: int, now_utc: datetime = None) -> int:
+    """Heads-up + suggested swap when an opted-in member's pick is
+    designated questionable/doubtful/out before lock (Adam, Dec 16,
+    2026). Deduped per member/player/designation/week; the swap
+    applies only on the member's Confirm tap, like every bot change.
+    """
+    if not configured():
+        return 0
+    ensure_tables(con)
+    now_utc = now_utc or datetime.now(timezone.utc)
+    try:
+        from . import main as _main
+        from . import db as _db
+    except ImportError:
+        import main as _main
+        import db as _db
+    week = _db.current_pick_week(con, season)
+    try:
+        injuries = {r["player_id"]: r["designation"] for r in con.execute(
+            "SELECT player_id, designation FROM player_injuries")}
+    except Exception:
+        return 0  # injury table predates this deploy
+    if not injuries:
+        return 0
+    sent = 0
+    for m in _connected_members(con):
+        member = con.execute("SELECT * FROM members WHERE id = ?",
+                             (m["id"],)).fetchone()
+        if not dict(member).get("telegram_analytics_opt_in"):
+            continue
+        ctx = _bot_context(con, member, now_utc)
+        picked = {p["player_id"] for p in ctx["picks"]}
+        for pick in ctx["picks"]:
+            pid = pick["player_id"]
+            desig = (injuries.get(pid) or "").strip().lower()
+            if desig not in _INJURY_DESIGNATIONS:
+                continue
+            ko = _db.player_kickoff(con, pid, season, week)
+            if not ko:
+                continue
+            ko_dt = datetime.fromisoformat(ko)
+            if ko_dt.tzinfo is None:
+                ko_dt = ko_dt.replace(tzinfo=timezone.utc)
+            if ko_dt <= now_utc:
+                continue  # locked; a sub suggestion is a different flow
+            already = con.execute(
+                "SELECT 1 FROM telegram_injury_alerts WHERE season = ? "
+                "AND week = ? AND member_id = ? AND player_id = ? "
+                "AND designation = ?",
+                (season, week, m["id"], pid, desig)).fetchone()
+            if already:
+                continue
+            # Best available swap by Adj projection, not already picked,
+            # game not started.
+            suggestion = None
+            try:
+                through = max(1, week - 1)
+                from . import scoring as _scoring
+                from . import matchup as _matchup
+                rows = _scoring.projections(con, season, through)
+                _matchup.annotate_rows(con, season, week, through, rows,
+                                       _scoring.scoring_map(con))
+                for r in sorted(rows, key=lambda d: -d.get(
+                        "adj_pts", d["proj_pts"])):
+                    if r["player_id"] in picked:
+                        continue
+                    if (injuries.get(r["player_id"]) or "").strip(
+                    ).lower() in _INJURY_DESIGNATIONS:
+                        continue
+                    rko = _db.player_kickoff(con, r["player_id"],
+                                             season, week)
+                    if not rko:
+                        continue
+                    rko_dt = datetime.fromisoformat(rko)
+                    if rko_dt.tzinfo is None:
+                        rko_dt = rko_dt.replace(tzinfo=timezone.utc)
+                    if rko_dt <= now_utc:
+                        continue
+                    suggestion = (r, rko)
+                    break
+            except Exception:
+                suggestion = None
+            headline = (
+                f"Heads up: {pick['name']} is listed {desig} for "
+                f"{_fmt_lock(ko)}.")
+            if suggestion:
+                r, rko = suggestion
+                headline += (
+                    f" Best available swap: {r['name']} "
+                    f"({r['team']}, locks {_fmt_lock(rko)}, "
+                    f"Adj {r.get('adj_pts', r['proj_pts']):.2f}).")
+                action = {"kind": "swap", "out_id": pid,
+                          "in_id": r["player_id"]}
+                err, _info, _h, warnings, lock_iso = _validate_proposal(
+                    con, member, ctx, action, now_utc)
+                if err:
+                    continue
+                _propose(con, member, m["telegram_chat_id"], ctx,
+                         action, headline, warnings, lock_iso, now_utc)
+            else:
+                send_message(m["telegram_chat_id"], headline)
+            con.execute(
+                "INSERT OR IGNORE INTO telegram_injury_alerts (season, "
+                "week, member_id, player_id, designation, sent_at) "
+                "VALUES (?,?,?,?,?,?)",
+                (season, week, m["id"], pid, desig,
+                 now_utc.isoformat()))
+            con.commit()
+            sent += 1
+    return sent
+
+
 def _fmt_lock(kickoff_utc: str) -> str:
     dt = datetime.fromisoformat(kickoff_utc)
     if dt.tzinfo is None:
@@ -675,10 +801,19 @@ def recap_deliver_at(close_utc: datetime) -> datetime:
     return morning.astimezone(timezone.utc)
 
 
-def _recap_message(parts: dict, base_url: str, pick_token: str) -> str:
+def _recap_message(parts: dict, base_url: str, pick_token: str,
+                   analytics: dict = None, week: int = None) -> str:
     lines = [f"MY RECAP — {parts['label']}", "", parts["text"]]
     if parts.get("vix_line"):
         lines += ["", f"VIX: {parts['vix_line']}"]
+    if analytics:
+        # Week chances (Adam, Dec 16, 2026), opt-in members only.
+        lines += ["",
+                  f"Chance to win Week {week}: "
+                  f"{analytics['win_pct']}% · beat Vix: "
+                  f"{analytics['beat_vix_pct']}% · projected finish "
+                  f"#{analytics['proj_rank']} of {analytics['field']} "
+                  f"(model estimate)"]
     lines += ["", f"Dashboard: {base_url}/submit/{pick_token}"]
     return "\n".join(lines)
 
@@ -751,7 +886,18 @@ def run_recap_messages(con, season: int, base_url: str,
                     win["window_key"], now_utc)
                 if not parts or not parts.get("text"):
                     continue
-                text = _recap_message(parts, base_url, m["pick_token"])
+                analytics = None
+                if dict(member).get("telegram_analytics_opt_in"):
+                    members = [(r["id"], r["name"]) for r in con.execute(
+                        "SELECT id, name FROM members WHERE "
+                        "COALESCE(is_active, 1) = 1 AND "
+                        "COALESCE(is_test, 0) = ? ORDER BY name",
+                        (int(member["is_test"] or 0),))]
+                    analytics = _main._week_analytics(
+                        con, season, win["pick_week"],
+                        members).get(member["name"])
+                text = _recap_message(parts, base_url, m["pick_token"],
+                                      analytics, win["pick_week"])
                 ok = send_message(m["telegram_chat_id"], text)
             except TelegramBlocked:
                 mark_disconnected(con, m["id"])

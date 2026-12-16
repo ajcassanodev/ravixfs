@@ -156,6 +156,8 @@ def _settings_context(request):
                 "settings_telegram_platform": tg_platform,
                 "settings_telegram_opt_in": bool(
                     member.get("telegram_opt_in")),
+                "settings_telegram_analytics_opt_in": bool(
+                    member.get("telegram_analytics_opt_in")),
                 "settings_telegram_alert_level": (
                     member.get("telegram_alert_level")
                     if member.get("telegram_alert_level")
@@ -3644,7 +3646,8 @@ def save_autopicks(request: Request, token: str,
 @app.post("/submit/{token}/telegram")
 def save_telegram(request: Request, token: str, action: str = Form("save"),
                   telegram_opt_in: str = Form(""),
-                  telegram_alert_level: str = Form("")):
+                  telegram_alert_level: str = Form(""),
+                  telegram_analytics_opt_in: str = Form("")):
     """Telegram settings from the gear menu (2026-12-12.7): opt-in
     toggle + score-alert tier (action=save), test message
     (action=test), disconnect (action=disconnect). JSON for the
@@ -3703,13 +3706,17 @@ def save_telegram(request: Request, token: str, action: str = Form("save"),
         level = (telegram_alert_level
                  if telegram_alert_level in _telegram.ALERT_LEVELS
                  else result["telegram_alert_level"])
+        analytics_opt = 1 if (
+            telegram_analytics_opt_in == "1" and connected) else 0
         con.execute(
             "UPDATE members SET telegram_opt_in = ?, "
-            "telegram_alert_level = ? WHERE id = ?",
-            (opt_in, level, member["id"]))
+            "telegram_alert_level = ?, "
+            "telegram_analytics_opt_in = ? WHERE id = ?",
+            (opt_in, level, analytics_opt, member["id"]))
         con.commit()
         result["telegram_opt_in"] = bool(opt_in)
         result["telegram_alert_level"] = level
+        result["telegram_analytics_opt_in"] = bool(analytics_opt)
     con.close()
     if wants_json:
         return JSONResponse(result,

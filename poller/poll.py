@@ -366,6 +366,17 @@ def main(check: bool = False):
             n = _telegram.run_recap_messages(con, season, base_url)
             if n:
                 print(f"telegram recaps sent: {n}")
+            # Injury watch (2026-12-16.8): Tank01 designations at
+            # most every 6h, then heads-up + suggested swap for
+            # opted-in members. Confirm-first, deduped.
+            try:
+                from poller import tank01_injuries as _inj
+            except ImportError:
+                import tank01_injuries as _inj
+            print(_inj.run_injuries(con))
+            n = _telegram.run_injury_alerts(con, season)
+            if n:
+                print(f"telegram injury alerts sent: {n}")
         except Exception as exc:
             print(f"telegram skipped: {type(exc).__name__}")
 

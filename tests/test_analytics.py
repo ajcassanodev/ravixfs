@@ -75,3 +75,25 @@ class TestWriteWire(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestInjuryRows(unittest.TestCase):
+    def test_rows_normalized(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..",
+                                        "poller"))
+        import tank01_injuries as inj
+        rows = inj._rows({"body": [
+            {"playerName": "Greg Rousseau",
+             "injuryStatus": "Questionable", "description": "Knee"}]})
+        self.assertEqual(rows, [("Greg Rousseau", "Questionable",
+                                 "Knee")])
+
+    def test_recap_message_analytics_line(self):
+        from app import telegram
+        text = telegram._recap_message(
+            {"label": "Week 15 · Thursday", "text": "Para.",
+             "vix_line": "Line."}, "https://x", "tok",
+            {"win_pct": 41, "beat_vix_pct": 44, "proj_rank": 2,
+             "field": 7}, 15)
+        self.assertIn("Chance to win Week 15: 41%", text)
+        self.assertIn("beat Vix: 44%", text)

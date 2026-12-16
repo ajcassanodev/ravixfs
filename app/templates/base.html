@@ -73,6 +73,14 @@
                   <button type="button" class="switch{% if settings_telegram_opt_in %} on{% endif %}" role="switch" aria-checked="{% if settings_telegram_opt_in %}true{% else %}false{% endif %}" aria-label="Telegram messages" data-settings-switch="telegram_opt_in"><span class="knob"></span></button>
                   <input type="hidden" name="telegram_opt_in" value="{% if settings_telegram_opt_in %}1{% else %}0{% endif %}">
                 </div>
+                <div class="settings-row">
+                  <div>
+                    <div class="settings-label">Week chances + pick alerts</div>
+                    <div class="settings-desc">After each set of games: your chance to win the week and beat Vix. Plus a heads-up with a suggested swap if one of your picks is hurt before lock.</div>
+                  </div>
+                  <button type="button" class="switch{% if settings_telegram_analytics_opt_in %} on{% endif %}" role="switch" aria-checked="{% if settings_telegram_analytics_opt_in %}true{% else %}false{% endif %}" aria-label="Week chances and pick alerts" data-settings-switch="telegram_analytics_opt_in"><span class="knob"></span></button>
+                  <input type="hidden" name="telegram_analytics_opt_in" value="{% if settings_telegram_analytics_opt_in %}1{% else %}0{% endif %}">
+                </div>
                 <div class="alert-level-label">Score alerts</div>
                 <div class="alert-levels" role="radiogroup" aria-label="Score alerts">
                   <label><input type="radio" name="telegram_alert_level" value="off"{% if settings_telegram_alert_level == 'off' %} checked{% endif %}>Off</label>
