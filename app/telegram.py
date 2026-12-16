@@ -141,6 +141,12 @@ def ensure_tables(con) -> None:
         # Big plays is the default for connected members.
         con.execute("ALTER TABLE members ADD COLUMN telegram_alert_level "
                     "TEXT NOT NULL DEFAULT 'big'")
+    if "telegram_popup_dismissed" not in cols:
+        # Connect-popup "Don't show again" (2026-12-15.4). Permanent
+        # per-member dismissal; connected members never see the
+        # popup regardless.
+        con.execute("ALTER TABLE members ADD COLUMN "
+                    "telegram_popup_dismissed INTEGER NOT NULL DEFAULT 0")
     con.execute(
         "CREATE TABLE IF NOT EXISTS telegram_state ("
         "key TEXT PRIMARY KEY, value TEXT)")
@@ -244,6 +250,15 @@ def connect_url(con, member_id: int) -> str:
     if not username:
         return ""
     return f"https://t.me/{username}?start={link_code_for(con, member_id)}"
+
+
+def dismiss_connect_popup(con, member_id: int) -> None:
+    """Record the member's permanent "Don't show again" on the
+    Telegram connect popup (2026-12-15.4)."""
+    ensure_tables(con)
+    con.execute(
+        "UPDATE members SET telegram_popup_dismissed = 1 WHERE id = ?",
+        (member_id,))
 
 
 def mark_disconnected(con, member_id: int) -> None:

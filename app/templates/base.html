@@ -8,6 +8,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+{# Adobe Fonts kit (All Round Gothic + Archive Matrix) — display
+   face for the Telegram connect popup headline/button (2026-12-15.4). #}
+<link rel="stylesheet" href="https://use.typekit.net/oqa7sii.css">
 <link rel="stylesheet" href="/static/style.css?v={{ css_version }}">
 </head>
 <body>
@@ -152,6 +155,119 @@
     <span class="disclaimer">Ravix Fantasy Sports is a recreational club for friendly competition — no gambling.</span>
   </div>
 </footer>
+{% if settings_telegram_popup %}
+{# Telegram connect popup (2026-12-15.4): only members who have not
+   connected and have not permanently dismissed it. "Maybe later"
+   hides it for this visit (sessionStorage); "Don't show again"
+   persists server-side. Connected members never see it. #}
+<div class="tgpop-overlay" id="tgPopOverlay" hidden>
+  <div class="tgpop" role="dialog" aria-modal="true" aria-labelledby="tgPopTitle">
+    <span class="tgpop-badge">NEW</span>
+    <h3 id="tgPopTitle">Manage your picks by message</h3>
+    <p>Connect Telegram and run your lineup from chat — no need to open the site. Confirm every change with one tap. Nothing ever applies without your confirmation.</p>
+    <div class="tgpop-chat" id="tgPopChat" aria-hidden="true"></div>
+    <ol class="tgpop-steps">
+      <li>Tap <b>Connect Telegram</b> below</li>
+      <li>Press <b>Start</b> in the bot chat — that links your account</li>
+      <li>Message it like you'd text a person</li>
+    </ol>
+    <a class="tgpop-cta" id="tgPopConnect" href="{{ settings_telegram_url }}" target="_blank" rel="noopener">CONNECT TELEGRAM</a>
+    <div class="tgpop-getapp">
+      <div class="tgpop-q">Don't have Telegram? <b>It's free</b> — get it here:</div>
+      <div class="tgpop-stores">
+        {% if settings_telegram_platform != 'android' %}
+        <a class="tgpop-store" href="https://apps.apple.com/app/telegram-messenger/id686449807" target="_blank" rel="noopener">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.05 12.54c-.03-2.89 2.36-4.27 2.47-4.34-1.35-1.97-3.44-2.24-4.18-2.27-1.78-.18-3.47 1.05-4.37 1.05-.9 0-2.29-1.02-3.77-1-1.94.03-3.72 1.13-4.72 2.86-2.01 3.49-.51 8.66 1.45 11.5.96 1.38 2.1 2.94 3.6 2.88 1.45-.06 2-.93 3.74-.93s2.24.93 3.77.9c1.56-.02 2.55-1.41 3.5-2.8 1.1-1.61 1.56-3.17 1.58-3.25-.03-.01-3.04-1.17-3.07-4.6zM14.16 4.06c.8-.97 1.34-2.31 1.19-3.65-1.15.05-2.55.77-3.38 1.74-.74.86-1.39 2.23-1.22 3.55 1.29.1 2.6-.65 3.41-1.64z"/></svg>
+          <span><small>Download on the</small>App Store</span>
+        </a>
+        {% endif %}
+        {% if settings_telegram_platform != 'ios' %}
+        <a class="tgpop-store" href="https://play.google.com/store/apps/details?id=org.telegram.messenger" target="_blank" rel="noopener">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.6 2.3c-.34.36-.53.94-.53 1.74v15.92c0 .8.2 1.38.53 1.74l.07.06 8.94-8.94v-.24L3.67 2.24l-.07.06zm12.4 9.02L4.36 1.66l10.7 6.06 1.02-.66c.36-.23.36-.61 0-.84l-.08-.9zm0 1.36l-1.02-.66-10.7 6.06 11.64-4.56.08-.84zm3.34-1.51l-2.03-1.15-1.1.63 1.54 1.54-1.54 1.54 1.1.63 2.03-1.15c.58-.33.58-1.71 0-2.04z" transform="scale(.95) translate(.6,.6)"/></svg>
+          <span><small>Get it on</small>Google Play</span>
+        </a>
+        {% endif %}
+      </div>
+      <div class="tgpop-after">Install it, sign up with your phone number, then come back here and tap Connect — takes about two minutes.</div>
+    </div>
+    <form method="post" action="/submit/{{ settings_token }}/telegram-popup-dismiss" id="tgPopDismissForm">
+      <div class="tgpop-row">
+        <button type="button" id="tgPopLater">Maybe later</button>
+        <button type="submit" id="tgPopNever">Don't show again</button>
+      </div>
+    </form>
+    <div class="tgpop-fine">Also sends your window recaps, score alerts and lock warnings. Turn any of it off in the gear menu.</div>
+  </div>
+</div>
+<script>
+(function () {
+  var overlay = document.getElementById('tgPopOverlay');
+  if (!overlay) return;
+  var KEY = 'tgpop-later';
+  try { if (sessionStorage.getItem(KEY)) return; } catch (e) {}
+  overlay.hidden = false;
+  var chat = document.getElementById('tgPopChat');
+  var reduced = false;
+  try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+  function bubble(cls, text) {
+    var d = document.createElement('div');
+    d.className = 'tgpop-m ' + cls;
+    d.textContent = text;
+    chat.appendChild(d);
+    requestAnimationFrame(function () { d.classList.add('show'); });
+    return d;
+  }
+  function typing() {
+    var d = document.createElement('div');
+    d.className = 'tgpop-m bot tgpop-typing show';
+    d.innerHTML = '<i></i><i></i><i></i>';
+    chat.appendChild(d);
+    return d;
+  }
+  var lines = [
+    ['me', 'swap bailey for crosby'],
+    ['bot', 'David Bailey → Maxx Crosby, locks Sun 4:05 PM. Confirm?'],
+    ['me', 'who do i have'],
+    ['bot', '5 of 6 filled. One slot open, first lock Thursday 8:15 PM.']
+  ];
+  if (reduced) {
+    lines.forEach(function (l) { bubble(l[0], l[1]).classList.add('show'); });
+  } else {
+    var t;
+    var seq = [
+      [700, function () { bubble(lines[0][0], lines[0][1]); }],
+      [1500, function () { t = typing(); }],
+      [2400, function () { t.remove(); bubble(lines[1][0], lines[1][1]); }],
+      [3400, function () { bubble(lines[2][0], lines[2][1]); }],
+      [4100, function () { t = typing(); }],
+      [4900, function () { t.remove(); bubble(lines[3][0], lines[3][1]); }]
+    ];
+    seq.forEach(function (s) { setTimeout(s[1], s[0]); });
+  }
+  function closeLater() {
+    try { sessionStorage.setItem(KEY, '1'); } catch (e) {}
+    overlay.remove();
+  }
+  document.getElementById('tgPopLater').addEventListener('click', closeLater);
+  overlay.addEventListener('click', function (e) {
+    if (e.target === overlay) closeLater();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && document.body.contains(overlay)) closeLater();
+  });
+  document.getElementById('tgPopConnect').addEventListener('click', closeLater);
+  var form = document.getElementById('tgPopDismissForm');
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    // getAttribute, not the action property (2026-12-12.9 shadowing).
+    fetch(form.getAttribute('action'), {method: 'POST', body: new FormData(form),
+      headers: {'Accept': 'application/json'}})
+      .catch(function () {})
+      .then(function () { overlay.remove(); });
+  });
+})();
+</script>
+{% endif %}
 {% if settings_member %}
 <script>
 (function () {

@@ -119,6 +119,88 @@ nav{align-items:center}
 .alert-levels label:has(input:focus-visible){outline:2px solid var(--cyan);
   outline-offset:1px}
 
+/* Telegram connect popup (2026-12-15.4) — animated modal shown only
+   to members who have not connected Telegram. All Round Gothic via
+   the Adobe kit for headline/badge/button; Inter body. */
+.tgpop-overlay{position:fixed;inset:0;z-index:70;background:rgba(5,10,16,.72);
+  display:flex;align-items:center;justify-content:center;padding:16px;
+  overflow-y:auto;animation:tgpop-fade .45s ease both}
+.tgpop-overlay[hidden]{display:none}
+@keyframes tgpop-fade{from{opacity:0}to{opacity:1}}
+.tgpop{background:linear-gradient(160deg,#182839,#131f2d);
+  border:1px solid #2c4258;border-radius:18px;padding:22px;
+  max-width:384px;width:100%;margin:auto;color:#e8e4d8;
+  box-shadow:0 24px 60px rgba(0,0,0,.55);
+  animation:tgpop-rise .55s cubic-bezier(.2,1.4,.4,1) both .1s}
+@keyframes tgpop-rise{from{opacity:0;transform:translateY(34px) scale(.96)}
+  to{opacity:1;transform:none}}
+.tgpop-badge{display:inline-block;background:var(--gold);color:#0e1621;
+  font-family:'all-round-gothic','Space Grotesk',sans-serif;font-size:11px;
+  font-weight:700;letter-spacing:2.5px;padding:4px 10px;border-radius:20px;
+  animation:tgpop-pop .5s cubic-bezier(.2,2,.4,1) both .45s}
+@keyframes tgpop-pop{from{transform:scale(0)}to{transform:scale(1)}}
+.tgpop h3{font-family:'all-round-gothic','Space Grotesk',sans-serif;
+  font-weight:600;font-size:25px;line-height:1.2;margin:12px 0 8px}
+.tgpop p{font-size:14px;line-height:1.55;color:#c4cfdb;margin:0 0 13px}
+.tgpop-chat{background:#0e1621;border:1px solid #26374a;border-radius:12px;
+  padding:12px;margin-bottom:14px;min-height:120px}
+.tgpop-m{max-width:88%;padding:7px 10px;border-radius:12px;font-size:13px;
+  line-height:1.4;margin:5px 0;opacity:0;transform:translateY(8px);
+  transition:opacity .35s ease,transform .35s ease;width:fit-content}
+.tgpop-m.show{opacity:1;transform:none}
+.tgpop-m.me{margin-left:auto;background:#2b5278;color:#fff;
+  border-bottom-right-radius:3px}
+.tgpop-m.bot{background:#1d2f42;border-bottom-left-radius:3px}
+.tgpop-typing{display:inline-flex;gap:4px;padding:10px 12px}
+.tgpop-typing i{width:6px;height:6px;border-radius:50%;background:#9db2c6;
+  animation:tgpop-blink 1s infinite}
+.tgpop-typing i:nth-child(2){animation-delay:.18s}
+.tgpop-typing i:nth-child(3){animation-delay:.36s}
+@keyframes tgpop-blink{0%,80%,100%{opacity:.25}
+  40%{opacity:1;transform:translateY(-3px)}}
+.tgpop-steps{font-size:13.5px;line-height:1.6;color:#c4cfdb;
+  margin:0 0 16px;padding-left:18px}
+.tgpop-steps b{color:#e8e4d8}
+.tgpop-cta{position:relative;overflow:hidden;display:block;text-align:center;
+  padding:14px;border-radius:12px;background:#229ed9;color:#fff;
+  font-family:'all-round-gothic','Space Grotesk',sans-serif;font-size:16px;
+  font-weight:600;letter-spacing:1px;text-decoration:none;
+  animation:tgpop-pulse 2.4s ease-in-out infinite 1.6s}
+.tgpop-cta:hover{background:#1b8ac2;color:#fff}
+@keyframes tgpop-pulse{0%,100%{box-shadow:0 0 0 0 rgba(34,158,217,.45)}
+  50%{box-shadow:0 0 0 9px rgba(34,158,217,0)}}
+.tgpop-cta::after{content:'';position:absolute;top:0;left:-70%;width:45%;
+  height:100%;transform:skewX(-20deg);
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent);
+  animation:tgpop-shine 3.2s ease-in-out infinite 2s}
+@keyframes tgpop-shine{0%,55%{left:-70%}85%,100%{left:130%}}
+.tgpop-getapp{margin-top:16px;border-top:1px solid #26374a;
+  padding-top:14px;text-align:center}
+.tgpop-q{font-size:13px;color:#9db2c6;margin-bottom:10px}
+.tgpop-q b{color:#e8e4d8}
+.tgpop-stores{display:flex;gap:8px}
+.tgpop-store{flex:1;display:flex;align-items:center;justify-content:center;
+  gap:8px;padding:10px 6px;border-radius:11px;border:1px solid #2c4258;
+  background:#0e1621;color:#e8e4d8;text-decoration:none}
+.tgpop-store:hover{border-color:#3a5878;color:#fff}
+.tgpop-store small{display:block;font-size:9.5px;color:#9db2c6;
+  text-align:left;line-height:1.2}
+.tgpop-store span{font-size:14px;font-weight:600;text-align:left;
+  line-height:1.2}
+.tgpop-after{font-size:11.5px;color:#7d93a9;margin-top:10px;line-height:1.45}
+.tgpop-row{display:flex;gap:8px;margin-top:14px}
+.tgpop-row button{flex:1;padding:10px;border-radius:12px;min-height:40px;
+  border:1px solid #2c4258;background:transparent;color:#9db2c6;
+  font-size:13.5px;cursor:pointer;font-family:'Inter',sans-serif;margin:0}
+.tgpop-row button:hover{color:#e8e4d8;border-color:#3a5878}
+.tgpop-fine{font-size:11.5px;color:#7d93a9;text-align:center;
+  margin-top:12px;line-height:1.45}
+@media (prefers-reduced-motion: reduce){
+  .tgpop-overlay,.tgpop,.tgpop-badge,.tgpop-cta,.tgpop-cta::after,
+  .tgpop-typing i{animation:none}
+  .tgpop-m{transition:none;opacity:1;transform:none}
+}
+
 /* ---- Release notes page ---- */
 .release-entry{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:14px 0}
 .release-entry-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}

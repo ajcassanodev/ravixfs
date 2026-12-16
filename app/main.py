@@ -127,12 +127,32 @@ def _settings_context(request):
             tg_url = ""
             if tg_username and not tg_connected:
                 tg_url = _telegram.connect_url(con, member["id"])
+            # Connect popup (2026-12-15.4): only members who have
+            # not connected and have not permanently dismissed it.
+            # ?telegram_popup=preview forces it for the signed-in
+            # member so the commissioner can preview his own copy.
+            tg_popup = bool(
+                tg_username and not tg_connected
+                and not member.get("telegram_popup_dismissed"))
+            if request.query_params.get("telegram_popup") == "preview":
+                tg_popup = bool(tg_username)
+                if tg_popup and not tg_url:
+                    tg_url = _telegram.connect_url(con, member["id"])
+            ua = (request.headers.get("user-agent", "") or "").lower()
+            if "iphone" in ua or "ipad" in ua or "ipod" in ua:
+                tg_platform = "ios"
+            elif "android" in ua:
+                tg_platform = "android"
+            else:
+                tg_platform = ""
         finally:
             con.close()
         return {"settings_member": member, "settings_token": token,
                 "settings_auto_method": method,
                 "settings_telegram_username": tg_username,
                 "settings_telegram_connected": tg_connected,
+                "settings_telegram_popup": tg_popup,
+                "settings_telegram_platform": tg_platform,
                 "settings_telegram_opt_in": bool(
                     member.get("telegram_opt_in")),
                 "settings_telegram_alert_level": (
@@ -3611,6 +3631,34 @@ def save_telegram(request: Request, token: str, action: str = Form("save"),
                             status_code=200 if result["ok"] else 400)
     return RedirectResponse(f"/dashboard?telegram={status}",
                             status_code=303)
+
+
+@app.post("/submit/{token}/telegram-popup-dismiss")
+def dismiss_telegram_popup(request: Request, token: str):
+    """Permanent "Don't show again" for the Telegram connect popup
+    (2026-12-15.4). JSON for the popup's fetch, redirect for plain
+    forms — same pattern as the settings endpoints."""
+    wants_json = "application/json" in request.headers.get("accept", "")
+    con = _db.connect()
+    m = con.execute("SELECT * FROM members WHERE pick_token = ?", (token,)).fetchone()
+    if not m:
+        con.close()
+        raise HTTPException(404, "bad pick link")
+    try:
+        _telegram.dismiss_connect_popup(con, m["id"])
+        con.commit()
+    except Exception:
+        con.close()
+        if wants_json:
+            return JSONResponse(
+                {"ok": False,
+                 "error": "Couldn't save that — try again."},
+                status_code=500)
+        return RedirectResponse("/dashboard", status_code=303)
+    con.close()
+    if wants_json:
+        return JSONResponse({"ok": True, "dismissed": True})
+    return RedirectResponse("/dashboard", status_code=303)
 
 
 # ---- Live substitutions (Week 7 rule) ----

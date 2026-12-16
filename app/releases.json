@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-12-15",
+  "version": "2026-12-15.4",
+  "title": "A proper hello for the Telegram bot",
+  "notes": [
+   "If you haven't connected Telegram yet, you'll now get a short popup when you visit the site showing what the bot does — manage your picks by message, confirm every change with one tap — with a Connect button that links your account in one tap on Start. Don't have Telegram? The popup links straight to the free app in your phone's store",
+   "Not interested? 'Maybe later' puts it away for the visit, 'Don't show again' puts it away for good, and once you're connected it never appears again. Connecting also turns on window recaps, score alerts and lock warnings, all adjustable in the gear menu"
+  ]
+ },
+ {
+  "date": "2026-12-15",
   "version": "2026-12-15.3",
   "title": "Bot replies in seconds, not a minute",
   "notes": [
