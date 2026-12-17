@@ -43,6 +43,23 @@ def _fetch_injuries(date_yyyymmdd: str, key: str):
         return _tl._unwrap(json.loads(resp.read().decode("utf-8")))
 
 
+def _canonical(desig):
+    """Map Tank01 designation variants to questionable/doubtful/out.
+
+    Returns None for statuses the badges/alerts do not act on
+    (practice participation, probable, ...), so only actionable
+    designations are stored. IR counts as out.
+    """
+    d = str(desig or "").strip().lower()
+    if d in ("q", "questionable") or d.startswith("questionable"):
+        return "questionable"
+    if d in ("d", "doubtful") or d.startswith("doubtful"):
+        return "doubtful"
+    if d in ("o", "out", "ir", "injured reserve") or d.startswith("out"):
+        return "out"
+    return None
+
+
 def _rows(payload):
     """Normalize Tank01's injury payload to (name, designation, detail).
 
@@ -69,8 +86,9 @@ def _rows(payload):
                  or it.get("status") or "")
         detail = (it.get("description") or it.get("injury")
                   or it.get("detail") or "")
-        if name and desig:
-            out.append((str(name), str(desig), str(detail)))
+        canon = _canonical(desig)
+        if name and canon:
+            out.append((str(name), canon, str(detail)))
     return out
 
 
@@ -97,9 +115,15 @@ def run_injuries(con, now=None) -> str:
         return "tank01 injuries: monthly budget reached, skipping"
     payload = _fetch_injuries(now.strftime("%Y%m%d"), key)
     _tl._record_calls(con, month, 1)
+    rows = _rows(payload)
+    if rows:
+        # Replace, don't accumulate: a player who comes off the report
+        # must lose his badge/alert. Keep old rows only if the payload
+        # parsed to nothing (bad shape), rather than wiping on a glitch.
+        con.execute("DELETE FROM player_injuries")
     index = _tl._player_index(con)
     n = 0
-    for name, desig, detail in _rows(payload):
+    for name, desig, detail in rows:
         cands = index.get(_tl._norm(name)) or []
         if len(cands) != 1:
             continue

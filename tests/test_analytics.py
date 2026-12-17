@@ -85,8 +85,21 @@ class TestInjuryRows(unittest.TestCase):
         rows = inj._rows({"body": [
             {"playerName": "Greg Rousseau",
              "injuryStatus": "Questionable", "description": "Knee"}]})
-        self.assertEqual(rows, [("Greg Rousseau", "Questionable",
+        self.assertEqual(rows, [("Greg Rousseau", "questionable",
                                  "Knee")])
+
+    def test_rows_canonicalize_and_drop_non_actionable(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..",
+                                        "poller"))
+        import tank01_injuries as inj
+        rows = inj._rows([
+            {"playerName": "A", "injuryStatus": "Q"},
+            {"playerName": "B", "injuryStatus": "Out For Season"},
+            {"playerName": "C", "injuryStatus": "Probable"},
+            {"playerName": "D", "injuryStatus": "Did Not Practice"},
+        ])
+        self.assertEqual(rows, [("A", "questionable", ""),
+                                ("B", "out", "")])
 
     def test_recap_message_analytics_line(self):
         from app import telegram
