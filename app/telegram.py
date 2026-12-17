@@ -565,6 +565,7 @@ def run_injury_alerts(con, season: int, now_utc: datetime = None) -> int:
             continue
         ctx = _bot_context(con, member, now_utc)
         picked = {p["player_id"] for p in ctx["picks"]}
+        suggested = set()  # never offer the same swap twice in one run
         for pick in ctx["picks"]:
             pid = pick["player_id"]
             desig = (injuries.get(pid) or "").strip().lower()
@@ -597,7 +598,7 @@ def run_injury_alerts(con, season: int, now_utc: datetime = None) -> int:
                                        _scoring.scoring_map(con))
                 for r in sorted(rows, key=lambda d: -d.get(
                         "adj_pts", d["proj_pts"])):
-                    if r["player_id"] in picked:
+                    if r["player_id"] in picked or r["player_id"] in suggested:
                         continue
                     if (injuries.get(r["player_id"]) or "").strip(
                     ).lower() in _INJURY_DESIGNATIONS:
@@ -612,6 +613,7 @@ def run_injury_alerts(con, season: int, now_utc: datetime = None) -> int:
                     if rko_dt <= now_utc:
                         continue
                     suggestion = (r, rko)
+                    suggested.add(r["player_id"])
                     break
             except Exception:
                 suggestion = None

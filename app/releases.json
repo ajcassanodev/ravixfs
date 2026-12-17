@@ -1,10 +1,18 @@
 [
  {
   "date": "2026-12-17",
+  "version": "2026-12-17.2",
+  "title": "Injury alerts suggest a different swap each time",
+  "notes": [
+   "When two of your picks are questionable, the Telegram alerts no longer suggest the same replacement player for both"
+  ]
+ },
+ {
+  "date": "2026-12-17",
   "version": "2026-12-17.1",
   "title": "Injury badges and alerts now read the feed correctly",
   "notes": [
-   "The injury feed writes designations in more ways than the badges and Telegram pick alerts recognized, so questionable, doubtful, and out players could show as Ready with no warning. Every designation is now translated into the same three words the site acts on, so Q, D, and OUT badges — and the confirm-first swap alerts — should actually appear",
+   "The injury feed writes designations in more ways than the badges and Telegram pick alerts recognized, so questionable, doubtful, and out players could show as Ready with no warning. Every designation is now translated into the same three words the site acts on, so Q, D, and OUT badges \u2014 and the confirm-first swap alerts \u2014 should actually appear",
    "The injury list also refreshes cleanly now: a player who comes off the injury report loses his badge and stops triggering alerts, instead of carrying a stale designation"
   ]
  },
