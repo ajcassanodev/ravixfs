@@ -9,6 +9,15 @@
     <div class="acc-stat"><div class="acc-val">{{ accuracy.hit_rate }}%</div><div class="acc-lab">TOP-25 HIT RATE</div><div class="acc-exp">Of the 25 players we project highest each week, about {{ accuracy.hit_count }} actually finish in the top 25 scorers.</div></div>
     <div class="acc-stat"><div class="acc-val">Wk {{ accuracy.sharpest_week }}</div><div class="acc-lab">SHARPEST WEEK · ±{{ accuracy.sharpest_miss }} AVG MISS</div><div class="acc-exp">Our best week of predictions so far. Later weeks should keep getting sharper as more games pile up.</div></div>
   </div>
+  {% if accuracy.variants %}
+  <div class="acc-bars">
+    <div class="dash-cardt">RECIPE TESTS · BACKTEST ONLY, NOT LIVE</div>
+    {% for v in accuracy.variants %}
+    <div class="acc-brow"><span class="acc-blab" style="width:11rem">{{ v.label }}</span><span class="acc-bval" style="width:auto">{{ "%+.1f"|format(v.gain) }}% vs current{% if v.rank_corr is not none %} · rank {{ "%.2f"|format(v.rank_corr) }}{% endif %}</span></div>
+    {% endfor %}
+    <p class="note">Each recipe replays the season against current projections. Positive means it would have been more accurate. Nothing ships unless a recipe clearly wins.</p>
+  </div>
+  {% endif %}
   <div class="acc-bars">
     <div class="dash-cardt">AVG MISS BY WEEK · LOWER IS BETTER</div>
     {% for w in accuracy.weeks %}

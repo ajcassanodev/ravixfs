@@ -56,7 +56,7 @@ def _spearman(pairs):
 
 
 
-def _snap_factors(con, season, week):
+def _snap_factors(con, season, week, strength=0.5, min_move=0.0):
     """player_id -> snap-share scale factor as of before `week`.
 
     Recent-3-weeks defensive snap share vs season share, half-weight,
@@ -79,8 +79,36 @@ def _snap_factors(con, season, week):
         if not recent or season_avg <= 0.05:
             continue
         ratio = (sum(recent) / len(recent)) / season_avg
-        out[pid] = max(0.5, min(1.5, 1.0 + 0.5 * (ratio - 1.0)))
+        if abs(ratio - 1.0) < min_move:
+            continue
+        out[pid] = max(0.4, min(1.8, 1.0 + strength * (ratio - 1.0)))
     return out
+
+
+
+def _recency_proj(con, season, week, cfg):
+    """player_id -> recency-weighted avg points before `week`.
+
+    Last 3 weeks count double. Same scoring table as projections.
+    """
+    rows = con.execute(
+        "SELECT player_id, week, tackles, sacks, interceptions, "
+        "forced_fumbles, fumble_recoveries, safeties, def_tds "
+        "FROM weekly_stats WHERE season = ? AND week < ?",
+        (season, week)).fetchall()
+    acc = {}
+    for r in rows:
+        pts = ((r[2] or 0) * cfg.get("tackles", 0)
+               + (r[3] or 0) * cfg.get("sacks", 0)
+               + (r[4] or 0) * cfg.get("interceptions", 0)
+               + (r[5] or 0) * cfg.get("forced_fumbles", 0)
+               + (r[6] or 0) * cfg.get("fumble_recoveries", 0)
+               + (r[7] or 0) * cfg.get("safeties", 0)
+               + (r[8] or 0) * cfg.get("def_tds", 0))
+        wgt = 2.0 if r[1] >= week - 3 else 1.0
+        a = acc.setdefault(r[0], [0.0, 0.0])
+        a[0] += pts * wgt; a[1] += wgt
+    return {pid: v[0] / v[1] for pid, v in acc.items() if v[1]}
 
 
 def backtest(con, season, through_week):
@@ -115,10 +143,28 @@ def backtest(con, season, through_week):
                       for r, a in pairs] if factors else []
         mae_snap = (sum(abs(r["adj_pts"] - a) for r, a in snap_pairs)
                     / len(snap_pairs)) if snap_pairs else None
+        variants = {}
+        def _variant(name, proj_map):
+            vp = [({"adj_pts": proj_map(r)}, a) for r, a in pairs]
+            variants[name] = {
+                "mae": sum(abs(r["adj_pts"] - a) for r, a in vp) / len(vp),
+                "rank_corr": _spearman(vp)}
+        base = lambda r: (r["adj_pts"] if r.get("adj_pts") is not None
+                          else r["proj_pts"])
+        for name, kw in (("snap_full", dict(strength=1.0)),
+                         ("snap_big", dict(strength=1.0, min_move=0.35))):
+            f = _snap_factors(con, season, w, **kw)
+            if f:
+                _variant(name, lambda r, f=f: base(r) * f.get(r["player_id"], 1.0))
+        rec = _recency_proj(con, season, w, cfg)
+        if rec:
+            _variant("recency",
+                     lambda r: rec.get(r["player_id"], base(r)))
         weeks.append({"week": w, "mae_proj": mae_proj, "mae_adj": mae_adj,
                       "mae_snap": mae_snap,
                       "rank_corr_snap": _spearman(snap_pairs)
                       if snap_pairs else None,
+                      "variants": variants,
                       "within1_rate": within1 / len(pairs),
                       "rank_corr": _spearman(pairs),
                       "hit_rate": len(proj_top & actual_top) / 25.0,
@@ -149,8 +195,25 @@ def backtest(con, season, through_week):
         rc = [x["rank_corr_snap"] for x in snap_weeks[-4:]
               if x["rank_corr_snap"] is not None]
         rank_corr_snap = round(sum(rc) / len(rc), 2) if rc else None
+    variant_summary = []
+    labels = {"snap_full": "Snap full strength",
+              "snap_big": "Snap big moves only",
+              "recency": "Recency (last 3 count double)"}
+    for name, label in labels.items():
+        vw = [x for x in weeks if name in x.get("variants", {})]
+        if not vw:
+            continue
+        m_adj = sum(x["mae_adj"] for x in vw) / len(vw)
+        m_var = sum(x["variants"][name]["mae"] for x in vw) / len(vw)
+        rc = [x["variants"][name]["rank_corr"] for x in vw[-4:]
+              if x["variants"][name]["rank_corr"] is not None]
+        variant_summary.append({
+            "name": name, "label": label,
+            "gain": round(100.0 * (m_adj - m_var) / m_adj, 1) if m_adj else 0.0,
+            "rank_corr": round(sum(rc) / len(rc), 2) if rc else None})
     return {
         "weeks": weeks, "avg_miss": round(avg_miss, 1),
+        "variants": variant_summary,
         "snap_gain": snap_gain, "rank_corr_snap": rank_corr_snap,
         "accuracy_pct": accuracy_pct,
         "rank_corr": (round(sum(x["rank_corr"] for x in recent

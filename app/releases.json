@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-18",
+  "version": "2026-12-18.11",
+  "title": "Projection recipe tests on the Model tab",
+  "notes": [
+   "Backtests three variants against current projections: snap full strength, snap big moves only, and recency weighting"
+  ]
+ },
+ {
+  "date": "2026-12-18",
   "version": "2026-12-18.10",
   "title": "Snap counts + snap-weighted backtest",
   "notes": [
