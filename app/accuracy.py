@@ -55,6 +55,34 @@ def _spearman(pairs):
     return num / den if den else None
 
 
+
+def _snap_factors(con, season, week):
+    """player_id -> snap-share scale factor as of before `week`.
+
+    Recent-3-weeks defensive snap share vs season share, half-weight,
+    capped 0.5-1.5. Empty when no snap data stored yet.
+    """
+    try:
+        rows = con.execute(
+            "SELECT player_id, week, defense_pct FROM player_snaps "
+            "WHERE season = ? AND week < ?", (season, week)).fetchall()
+    except Exception:
+        return {}
+    by = {}
+    for pid, wk, pct in rows:
+        by.setdefault(pid, []).append((wk, pct or 0.0))
+    out = {}
+    for pid, vals in by.items():
+        vals.sort()
+        season_avg = sum(v for _, v in vals) / len(vals)
+        recent = [v for wk, v in vals if wk >= week - 3]
+        if not recent or season_avg <= 0.05:
+            continue
+        ratio = (sum(recent) / len(recent)) / season_avg
+        out[pid] = max(0.5, min(1.5, 1.0 + 0.5 * (ratio - 1.0)))
+    return out
+
+
 def backtest(con, season, through_week):
     """Accuracy summary over completed weeks 2..through_week, or None."""
     if through_week < 2:
@@ -80,7 +108,17 @@ def backtest(con, season, through_week):
             pairs, key=lambda p: -p[1])[:25]}
         within1 = sum(1 for r, a in pairs
                       if abs((r["adj_pts"] if r.get("adj_pts") is not None else r["proj_pts"]) - a) <= 1.0)
+        factors = _snap_factors(con, season, w)
+        snap_pairs = [({"adj_pts": (r["adj_pts"] if r.get("adj_pts") is not None
+                                    else r["proj_pts"]) *
+                        factors.get(r["player_id"], 1.0)}, a)
+                      for r, a in pairs] if factors else []
+        mae_snap = (sum(abs(r["adj_pts"] - a) for r, a in snap_pairs)
+                    / len(snap_pairs)) if snap_pairs else None
         weeks.append({"week": w, "mae_proj": mae_proj, "mae_adj": mae_adj,
+                      "mae_snap": mae_snap,
+                      "rank_corr_snap": _spearman(snap_pairs)
+                      if snap_pairs else None,
                       "within1_rate": within1 / len(pairs),
                       "rank_corr": _spearman(pairs),
                       "hit_rate": len(proj_top & actual_top) / 25.0,
@@ -101,8 +139,19 @@ def backtest(con, season, through_week):
         x["mae_adj_r"] = round(x["mae_adj"], 1)
     accuracy_pct = round(
         100.0 * sum(x["within1_rate"] for x in recent) / len(recent))
+    snap_weeks = [x for x in weeks if x.get("mae_snap") is not None]
+    snap_gain = None
+    rank_corr_snap = None
+    if snap_weeks:
+        m_adj = sum(x["mae_adj"] for x in snap_weeks) / len(snap_weeks)
+        m_snap = sum(x["mae_snap"] for x in snap_weeks) / len(snap_weeks)
+        snap_gain = round(100.0 * (m_adj - m_snap) / m_adj, 1) if m_adj else 0.0
+        rc = [x["rank_corr_snap"] for x in snap_weeks[-4:]
+              if x["rank_corr_snap"] is not None]
+        rank_corr_snap = round(sum(rc) / len(rc), 2) if rc else None
     return {
         "weeks": weeks, "avg_miss": round(avg_miss, 1),
+        "snap_gain": snap_gain, "rank_corr_snap": rank_corr_snap,
         "accuracy_pct": accuracy_pct,
         "rank_corr": (round(sum(x["rank_corr"] for x in recent
                                 if x["rank_corr"] is not None) /

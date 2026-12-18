@@ -374,6 +374,12 @@ def main(check: bool = False):
             except ImportError:
                 import tank01_injuries as _inj
             print(_inj.run_injuries(con))
+            # Snap counts (2026-12-18.10): nflverse free file, 12h.
+            try:
+                from poller import nflverse_snaps as _snaps
+            except ImportError:
+                import nflverse_snaps as _snaps
+            print(f"snap rows stored: {_snaps.refresh_snaps(con, season)}")
             n = _telegram.run_injury_alerts(con, season)
             if n:
                 print(f"telegram injury alerts sent: {n}")

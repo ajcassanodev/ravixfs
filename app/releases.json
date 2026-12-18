@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-18",
+  "version": "2026-12-18.10",
+  "title": "Snap counts + snap-weighted backtest",
+  "notes": [
+   "Weekly snap shares now pull from nflverse (free); the Model tab backtests snap-weighted projections against current ones \u2014 backtest only, projections unchanged"
+  ]
+ },
+ {
+  "date": "2026-12-18",
   "version": "2026-12-18.9",
   "title": "Rank correlation stat on the accuracy card",
   "notes": [
