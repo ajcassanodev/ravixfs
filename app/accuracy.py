@@ -47,9 +47,9 @@ def backtest(con, season, through_week):
         mae_proj = sum(abs(r["proj_pts"] - a) for r, a in pairs) / len(pairs)
         mae_adj = sum(abs(r.get("adj_pts", r["proj_pts"]) - a)
                       for r, a in pairs) / len(pairs)
-        proj_top = {r["player_id"] for r in sorted(
+        proj_top = {p[0]["player_id"] for p in sorted(
             pairs, key=lambda p: -p[0].get("adj_pts", p[0]["proj_pts"]))[:25]}
-        actual_top = {r["player_id"] for r, a in sorted(
+        actual_top = {p[0]["player_id"] for p in sorted(
             pairs, key=lambda p: -p[1])[:25]}
         weeks.append({"week": w, "mae_proj": mae_proj, "mae_adj": mae_adj,
                       "hit_rate": len(proj_top & actual_top) / 25.0,

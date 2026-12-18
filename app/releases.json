@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-18",
+  "version": "2026-12-18.4",
+  "title": "Fix: Model tab accuracy stats now load",
+  "notes": [
+   "The projection accuracy backtest was erroring silently; stats now show on the Model tab"
+  ]
+ },
+ {
+  "date": "2026-12-18",
   "version": "2026-12-18.3",
   "title": "Admin Model tab: projection accuracy",
   "notes": [
