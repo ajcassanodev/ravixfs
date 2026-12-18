@@ -46,7 +46,7 @@ def _spearman(pairs):
                 out[order[k]] = avg
             i = j + 1
         return out
-    rx = ranks([r.get("adj_pts", r["proj_pts"]) for r, _ in pairs])
+    rx = ranks([(r["adj_pts"] if r.get("adj_pts") is not None else r["proj_pts"]) for r, _ in pairs])
     ry = ranks([a for _, a in pairs])
     mx = sum(rx) / n; my = sum(ry) / n
     num = sum((a - mx) * (b - my) for a, b in zip(rx, ry))
@@ -72,14 +72,14 @@ def backtest(con, season, through_week):
         if len(pairs) < 25:
             continue
         mae_proj = sum(abs(r["proj_pts"] - a) for r, a in pairs) / len(pairs)
-        mae_adj = sum(abs(r.get("adj_pts", r["proj_pts"]) - a)
+        mae_adj = sum(abs((r["adj_pts"] if r.get("adj_pts") is not None else r["proj_pts"]) - a)
                       for r, a in pairs) / len(pairs)
         proj_top = {p[0]["player_id"] for p in sorted(
-            pairs, key=lambda p: -p[0].get("adj_pts", p[0]["proj_pts"]))[:25]}
+            pairs, key=lambda p: -(p[0]["adj_pts"] if p[0].get("adj_pts") is not None else p[0]["proj_pts"]))[:25]}
         actual_top = {p[0]["player_id"] for p in sorted(
             pairs, key=lambda p: -p[1])[:25]}
         within1 = sum(1 for r, a in pairs
-                      if abs(r.get("adj_pts", r["proj_pts"]) - a) <= 1.0)
+                      if abs((r["adj_pts"] if r.get("adj_pts") is not None else r["proj_pts"]) - a) <= 1.0)
         weeks.append({"week": w, "mae_proj": mae_proj, "mae_adj": mae_adj,
                       "within1_rate": within1 / len(pairs),
                       "rank_corr": _spearman(pairs),
