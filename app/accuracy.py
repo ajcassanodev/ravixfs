@@ -51,7 +51,9 @@ def backtest(con, season, through_week):
             pairs, key=lambda p: -p[0].get("adj_pts", p[0]["proj_pts"]))[:25]}
         actual_top = {p[0]["player_id"] for p in sorted(
             pairs, key=lambda p: -p[1])[:25]}
+        mean_actual = sum(a for _, a in pairs) / len(pairs)
         weeks.append({"week": w, "mae_proj": mae_proj, "mae_adj": mae_adj,
+                      "mean_actual": mean_actual,
                       "hit_rate": len(proj_top & actual_top) / 25.0,
                       "n": len(pairs)})
     if not weeks:
@@ -68,8 +70,13 @@ def backtest(con, season, through_week):
     for x in weeks:
         x["bar_pct"] = round(100.0 * x["mae_adj"] / max_mae)
         x["mae_adj_r"] = round(x["mae_adj"], 1)
+    mean_recent = sum(x["mean_actual"] for x in recent) / len(recent)
+    accuracy_pct = max(0, round(100.0 * (1 - avg_miss / mean_recent))) \
+        if mean_recent else 0
     return {
         "weeks": weeks, "avg_miss": round(avg_miss, 1),
+        "accuracy_pct": accuracy_pct,
+        "miss_pct": 100 - accuracy_pct,
         "adj_gain": round(adj_gain), "hit_rate": round(100 * hit_rate),
         "hit_count": round(25 * hit_rate),
         "sharpest_week": sharpest["week"],

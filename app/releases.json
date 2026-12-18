@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-18",
+  "version": "2026-12-18.5",
+  "title": "Projection accuracy percentage",
+  "notes": [
+   "The accuracy card now leads with one headline percentage, explained in plain English"
+  ]
+ },
+ {
+  "date": "2026-12-18",
   "version": "2026-12-18.4",
   "title": "Fix: Model tab accuracy stats now load",
   "notes": [
