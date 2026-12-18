@@ -4353,6 +4353,108 @@ def _pick_counts(con, season: int, week: int) -> dict:
     return {r["player_id"]: r["n"] for r in rows}
 
 
+
+_POS_COLORS = {"DL": "#f5c451", "LB": "#4ade80", "DB": "#38bdf8"}
+
+
+def _donut_segments(shares):
+    """SVG donut segments (dash, offset) for DL/LB/DB shares in %."""
+    segs, acc = [], 0.0
+    for g in ("DL", "LB", "DB"):
+        pct = shares.get(g, 0.0)
+        segs.append({"group": g, "color": _POS_COLORS[g],
+                     "dash": f"{pct:.1f} {100 - pct:.1f}",
+                     "offset": f"{25 - acc:.1f}"})
+        acc += pct
+    return segs
+
+
+def _position_card(con, season, week, through, all_rows, pick_kos, member):
+    """Points-by-position card (Adam, Dec 18, 2026): member's picks
+    split vs league season points by DL/LB/DB, plus picking-help stats
+    computed from weekly_stats. None when no completed weeks."""
+    if through < 1 or not all_rows:
+        return None
+    league_pts = {g: 0.0 for g in _POS_COLORS}
+    for r in all_rows:
+        if r["position_group"] in league_pts:
+            league_pts[r["position_group"]] += r["season_pts"]
+    league_total = sum(league_pts.values())
+    if league_total <= 0:
+        return None
+    league_share = {g: 100.0 * v / league_total
+                    for g, v in league_pts.items()}
+    your_counts = {g: 0 for g in _POS_COLORS}
+    for p in pick_kos:
+        if p["group"] in your_counts:
+            your_counts[p["group"]] += 1
+    n_picks = sum(your_counts.values())
+    your_share = {g: (100.0 * c / n_picks if n_picks else 0.0)
+                  for g, c in your_counts.items()}
+    week_pts = season_total = None
+    if member:
+        week_pts = round(scoring.member_week_points(
+            con, member["id"], season, week)[0], 1)
+        season_total = round(sum(
+            scoring.member_week_points(con, member["id"], season, w)[0]
+            for w in range(1, week + 1)), 1)
+    # Picking-help stats from completed weeks.
+    cfg = scoring.scoring_map(con)
+    stats = []
+    try:
+        sack_by = {r["g"]: (r["s"] or 0) for r in con.execute(
+            "SELECT p.position_group AS g, SUM(ws.sacks) AS s "
+            "FROM weekly_stats ws JOIN players p "
+            "ON p.player_id = ws.player_id WHERE ws.season = ? "
+            "AND ws.week <= ? GROUP BY p.position_group",
+            (season, through))}
+        sack_total = sum(sack_by.get(g, 0) for g in _POS_COLORS)
+        if sack_total:
+            stats.append({
+                "value": f"{100.0 * sack_by.get('DL', 0) / sack_total:.0f}%",
+                "label": "OF SACKS COME FROM DL"})
+        to_by = {}
+        for r in con.execute(
+                "SELECT p.position_group AS g, COUNT(*) AS gp, "
+                "SUM(ws.interceptions + ws.forced_fumbles + "
+                "ws.fumble_recoveries) AS tos FROM weekly_stats ws "
+                "JOIN players p ON p.player_id = ws.player_id "
+                "WHERE ws.season = ? AND ws.week <= ? "
+                "GROUP BY p.position_group", (season, through)):
+            if r["gp"]:
+                to_by[r["g"]] = (r["tos"] or 0) / r["gp"]
+        if to_by.get("DL") and to_by.get("DB"):
+            stats.append({
+                "value": f"{to_by['DB'] / to_by['DL']:.1f}×",
+                "label": "DB TURNOVER RATE VS DL"})
+        dl_rows = [r for r in all_rows if r["position_group"] == "DL"]
+        dl_rows.sort(key=lambda r: -r["proj_pts"])
+        if dl_rows:
+            top5 = dl_rows[:5]
+            stats.append({
+                "value": f"{sum(r['proj_pts'] for r in top5) / len(top5):.1f}",
+                "label": "AVG PROJECTION, TOP 5 DL"})
+    except Exception:
+        stats = []
+    legend = []
+    for g in ("DL", "LB", "DB"):
+        c = your_counts[g]
+        yours = ("no picks selected" if c == 0 else
+                 f"your {c} pick" + ("s" if c > 1 else ""))
+        legend.append({"group": g, "color": _POS_COLORS[g],
+                       "yours": yours,
+                       "your_pct": round(your_share[g]),
+                       "league_pts": round(league_pts[g], 1),
+                       "league_pct": round(league_share[g])})
+    return {"week": week, "week_pts": week_pts,
+            "season_total": season_total,
+            "league_total": round(league_total, 1),
+            "your_counts": your_counts,
+            "your_segments": _donut_segments(your_share),
+            "league_segments": _donut_segments(league_share),
+            "legend": legend, "stats": stats[:3]}
+
+
 def _projections_context(con, request, token="", sort="proj", dir="",
                          pos="", q=""):
     season = _db.current_season(con)
@@ -4363,8 +4465,10 @@ def _projections_context(con, request, token="", sort="proj", dir="",
         member = con.execute("SELECT * FROM members WHERE pick_token = ?",
                              (token,)).fetchone()
     rows, picks, picked_ids = [], [], set()
+    all_rows = []
     if through >= 1:
         rows = scoring.projections(con, season, through)
+        all_rows = list(rows)
         if pos in ("DB", "DL", "LB"):
             rows = [r for r in rows if r["position_group"] == pos]
         if q:
@@ -4377,7 +4481,8 @@ def _projections_context(con, request, token="", sort="proj", dir="",
         rows.sort(key=keyfn, reverse=desc)
     if member:
         picks = con.execute(
-            "SELECT wp.player_id, wp.is_bonus, p.name, p.team FROM weekly_picks wp "
+            "SELECT wp.player_id, wp.is_bonus, p.name, p.team, "
+            "p.position_group, p.status FROM weekly_picks wp "
             "JOIN players p ON p.player_id = wp.player_id "
             "WHERE wp.member_id = ? AND wp.season = ? AND wp.week = ?",
             (member["id"], season, week)).fetchall()
@@ -4413,13 +4518,19 @@ def _projections_context(con, request, token="", sort="proj", dir="",
         ko = _db.player_kickoff(con, p["player_id"], season, week)
         pick_kos.append({"name": p["name"], "team": p["team"],
                          "player_id": p["player_id"],
-                         "chip": injuries.get(p["player_id"]),
+                         "group": p["position_group"] or "",
+                         "chip": injuries.get(p["player_id"]) or
+                         scoring.status_chip(p["status"] or ""),
+                         "lock_label": (_et_kickoff_label(ko) if ko
+                                        else "Bye (no game)"),
                          "is_bonus": bool(p["is_bonus"]),
                          "started": _ko_started(ko) if ko else False})
+    pos_card = _position_card(con, season, week, through, all_rows,
+                              pick_kos, member)
     return {
         "season": season, "week": week, "through": through,
         "rows": rows, "member": member,
-        "picks": pick_kos, "cap": cap,
+        "picks": pick_kos, "cap": cap, "pos_card": pos_card,
         "scoring": scoring.scoring_map(con),
         "sort": sort if sort in PROJ_SORTS else "proj",
         "dir": dir if dir in ("asc", "desc") else "",

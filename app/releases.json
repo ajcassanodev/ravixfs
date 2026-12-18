@@ -1,5 +1,14 @@
 [
  {
+  "date": "2026-12-18",
+  "version": "2026-12-18.1",
+  "title": "Projections page cleanup: picks card + points by position",
+  "notes": [
+   "Your picks now sit in a proper card with status chips, lock times, and a quiet remove button",
+   "New Points by Position card: your picks split vs league season points by DL, LB, and DB, with totals, percentages, and picking-help stats"
+  ]
+ },
+ {
   "date": "2026-12-17",
   "version": "2026-12-17.2",
   "title": "Injury alerts suggest a different swap each time",

@@ -707,3 +707,29 @@ a.upcoming{opacity:.75;font-style:italic}
 .ra-bar{height:5px;border-radius:3px;background:var(--line);margin-top:5px;overflow:hidden}
 .ra-bar i{display:block;height:100%;background:var(--gold);border-radius:3px}
 .ra-note{margin-top:10px;font-size:.72rem;color:var(--muted)}
+
+/* Projections cards (Dec 18, 2026) */
+.pickcard-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.pickcard-count{font-size:.8rem;color:var(--muted)}
+.pickcard-count strong{color:var(--gold)}
+.pickrow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.pickrow-main{flex:1}
+.pickrow-name{font-weight:600}
+.pickrow-meta{font-size:.72rem;color:var(--muted);margin-top:2px}
+.pickrow-lock{font-size:.72rem;color:var(--muted)}
+.pickrow-remove{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:4px 10px;font-size:.72rem;cursor:pointer}
+.pickcard-foot{font-size:.8rem;color:var(--muted);margin:10px 0 0}
+.poscard-cols{display:flex;gap:14px}
+.poscard-col{flex:1;text-align:center}
+.poscard-lab{font-size:.7rem;color:var(--muted);font-weight:700;letter-spacing:.08em;margin-bottom:8px}
+.poscard-lab strong{color:var(--gold)}
+.poscard-sub{font-size:.72rem;color:var(--muted)}
+.poscard-legend{margin-top:12px}
+.poscard-lrow{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:.85rem}
+.poscard-dot{width:10px;height:10px;border-radius:3px}
+.poscard-lname{flex:1;font-weight:600}
+.poscard-lval{font-weight:700;text-align:right}
+.poscard-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.poscard-stat{border:1px solid var(--line);border-radius:10px;padding:10px}
+.poscard-sval{font-size:1.15rem;font-weight:800;color:var(--gold)}
+.poscard-slab{font-size:.62rem;color:var(--muted);letter-spacing:.08em;margin-top:2px;line-height:1.4}

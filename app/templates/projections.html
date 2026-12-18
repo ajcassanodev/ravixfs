@@ -25,12 +25,19 @@
 </form>
 {% if token %}<p class="err">That pick link didn't match any member.</p>{% endif %}
 {% else %}
-<h3>Your Week {{ week }} picks — {{ member.name }}</h3>
-{% if picks %}
-<ul>
-{% for p in picks %}
-  <li>{{ p.name }} ({{ p.team }}){% if p.chip %}<span class="pstatus ps-{{ p.chip.kind }}"{% if p.chip.title %} title="{{ p.chip.title }}"{% endif %}>{{ p.chip.label }}</span>{% endif %}{% if p.is_bonus %} <span class="bonustag">BONUS</span>{% endif %}
-    {% if p.started %}<span class="note">· game started, locked in</span>
+<div class="dash-card">
+  <div class="pickcard-head">
+    <div class="dash-cardt" style="margin:0">YOUR WEEK {{ week }} PICKS</div>
+    <div class="pickcard-count"><strong>{{ picks|length }} of {{ cap }}</strong> made</div>
+  </div>
+  {% if picks %}
+  {% for p in picks %}
+  <div class="pickrow">
+    <div class="pickrow-main">
+      <span class="pickrow-name">{{ p.name }}</span>{% if p.is_bonus %}<span class="bonustag">BONUS</span>{% endif %}{% if p.chip %}<span class="pstatus ps-{{ p.chip.kind }}"{% if p.chip.title %} title="{{ p.chip.title }}"{% endif %}>{{ p.chip.label }}</span>{% endif %}
+      <div class="pickrow-meta">{{ p.team }} · {{ p.lock_label }}</div>
+    </div>
+    {% if p.started %}<span class="pickrow-lock">locked in</span>
     {% else %}
     <form method="post" action="/projections/unpick" style="display:inline">
       <input type="hidden" name="token" value="{{ token }}">
@@ -39,14 +46,42 @@
       <input type="hidden" name="dir" value="{{ dir }}">
       <input type="hidden" name="pos" value="{{ pos }}">
       <input type="hidden" name="q" value="{{ q }}">
-      <button type="submit">remove</button>
+      <button type="submit" class="pickrow-remove">remove</button>
     </form>
     {% endif %}
-  </li>
-{% endfor %}
-</ul>
+  </div>
+  {% endfor %}
+  {% endif %}
+  <p class="pickcard-foot">{% if picks|length < cap %}Tap <strong>Pick</strong> on any open player below. {% endif %}{% if cap > 5 %}Bonus slot{{ 's' if cap - 5 > 1 else '' }} earned this week — shows as BONUS, scores like any pick.{% endif %}</p>
+</div>
 {% endif %}
-<p>{{ picks|length }} of {{ cap }} picks made{% if picks|length < cap %} — tap <strong>Pick</strong> on any open player below{% endif %}.{% if cap > 5 %} Bonus slots open: you earned {{ cap - 5 }} extra pick{{ 's' if cap - 5 > 1 else '' }} for this week — they show as BONUS and score like any pick.{% endif %}</p>
+
+{% if pos_card %}
+<div class="dash-card">
+  <div class="dash-cardt">POINTS BY POSITION</div>
+  <div class="poscard-cols">
+    <div class="poscard-col">
+      <div class="poscard-lab">YOUR WEEK {{ pos_card.week }} PICKS{% if pos_card.week_pts is not none %} · <strong>{{ "%.1f"|format(pos_card.week_pts) }} PTS</strong>{% endif %}</div>
+      <svg width="120" height="120" viewBox="0 0 42 42"><circle cx="21" cy="21" r="15.9" fill="none" stroke="#1a2742" stroke-width="7"/>{% for seg in pos_card.your_segments %}<circle cx="21" cy="21" r="15.9" fill="none" stroke="{{ seg.color }}" stroke-width="7" stroke-dasharray="{{ seg.dash }}" stroke-dashoffset="{{ seg.offset }}"/>{% endfor %}</svg>
+      <div class="poscard-sub">{{ pos_card.your_counts.DL }} DL · {{ pos_card.your_counts.LB }} LB · {{ pos_card.your_counts.DB }} DB{% if pos_card.season_total is not none %}<br>season total {{ "%.1f"|format(pos_card.season_total) }}{% endif %}</div>
+    </div>
+    <div class="poscard-col">
+      <div class="poscard-lab">LEAGUE · SEASON POINTS</div>
+      <svg width="120" height="120" viewBox="0 0 42 42"><circle cx="21" cy="21" r="15.9" fill="none" stroke="#1a2742" stroke-width="7"/>{% for seg in pos_card.league_segments %}<circle cx="21" cy="21" r="15.9" fill="none" stroke="{{ seg.color }}" stroke-width="7" stroke-dasharray="{{ seg.dash }}" stroke-dashoffset="{{ seg.offset }}"/>{% endfor %}</svg>
+      <div class="poscard-sub">{{ "{:,.1f}".format(pos_card.league_total) }} pts total</div>
+    </div>
+  </div>
+  <div class="poscard-legend">
+    {% for row in pos_card.legend %}
+    <div class="poscard-lrow"><span class="poscard-dot" style="background:{{ row.color }}"></span><span class="poscard-lname">{{ row.group }}</span><span class="poscard-lval">{{ row.yours }} · {{ row.your_pct }}%<br><span class="poscard-sub">league {{ "{:,.1f}".format(row.league_pts) }} pts · {{ row.league_pct }}%</span></span></div>
+    {% endfor %}
+  </div>
+  {% if pos_card.stats %}
+  <div class="poscard-stats">
+    {% for st in pos_card.stats %}<div class="poscard-stat"><div class="poscard-sval">{{ st.value }}</div><div class="poscard-slab">{{ st.label }}</div></div>{% endfor %}
+  </div>
+  {% endif %}
+</div>
 {% endif %}
 
 <form method="get" action="/projections" class="note">
