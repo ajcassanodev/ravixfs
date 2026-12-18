@@ -28,6 +28,33 @@ def _actual_points(con, season, week, cfg):
     return out
 
 
+def _spearman(pairs):
+    """Rank correlation between Adj projection and actual points."""
+    n = len(pairs)
+    if n < 10:
+        return None
+    def ranks(values):
+        order = sorted(range(n), key=lambda i: values[i])
+        out = [0.0] * n
+        i = 0
+        while i < n:
+            j = i
+            while j + 1 < n and values[order[j + 1]] == values[order[i]]:
+                j += 1
+            avg = (i + j) / 2.0 + 1
+            for k in range(i, j + 1):
+                out[order[k]] = avg
+            i = j + 1
+        return out
+    rx = ranks([r.get("adj_pts", r["proj_pts"]) for r, _ in pairs])
+    ry = ranks([a for _, a in pairs])
+    mx = sum(rx) / n; my = sum(ry) / n
+    num = sum((a - mx) * (b - my) for a, b in zip(rx, ry))
+    den = (sum((a - mx) ** 2 for a in rx) *
+           sum((b - my) ** 2 for b in ry)) ** 0.5
+    return num / den if den else None
+
+
 def backtest(con, season, through_week):
     """Accuracy summary over completed weeks 2..through_week, or None."""
     if through_week < 2:

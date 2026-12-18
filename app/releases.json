@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-18",
+  "version": "2026-12-18.8",
+  "title": "Fix: rank correlation now computes",
+  "notes": [
+   "The rank-correlation function was missing from the release; Model tab now shows errors instead of silently showing nothing"
+  ]
+ },
+ {
+  "date": "2026-12-18",
   "version": "2026-12-18.7",
   "title": "Rank correlation on the accuracy card",
   "notes": [

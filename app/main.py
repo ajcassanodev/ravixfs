@@ -185,7 +185,9 @@ def _staging_token_member(token: str):
         finally:
             con.close()
     except Exception:
-        return None
+        import logging, traceback
+        logging.getLogger(__name__).exception("accuracy backtest failed")
+        return {"error": traceback.format_exc(limit=3)}
 
 
 def _set_staging_pick_cookie(response, request: Request, token: str) -> None:

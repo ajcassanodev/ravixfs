@@ -22,6 +22,6 @@
   </form>
 </div>
 
-{% if accuracy %}{% include "_accuracy_card.html" %}
+{% if accuracy and accuracy.error %}<div class="card"><p>Backtest error:</p><pre style="white-space:pre-wrap">{{ accuracy.error }}</pre></div>{% elif accuracy %}{% include "_accuracy_card.html" %}
 {% else %}<div class="dash-card"><p class="note">Not enough completed weeks yet to backtest projections.</p></div>{% endif %}
 {% endblock %}
