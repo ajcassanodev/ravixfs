@@ -756,3 +756,7 @@ a.upcoming{opacity:.75;font-style:italic}
 
 .acc-hero{grid-column:1/-1;text-align:center}
 .acc-hero .acc-val{font-size:2.4rem}
+
+.acc-scale{height:8px;border-radius:99px;background:linear-gradient(90deg,#3a2b2b,#5c4a1f,#2f5c3a);margin:10px 0 4px;position:relative}
+.acc-pin{position:absolute;top:-3px;width:14px;height:14px;border-radius:50%;background:#f5c451;border:2px solid #0b1220;transform:translateX(-50%)}
+.acc-ends{display:flex;justify-content:space-between;font-size:.65rem;color:var(--muted,#8fa3bf)}

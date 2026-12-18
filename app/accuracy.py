@@ -55,6 +55,7 @@ def backtest(con, season, through_week):
                       if abs(r.get("adj_pts", r["proj_pts"]) - a) <= 1.0)
         weeks.append({"week": w, "mae_proj": mae_proj, "mae_adj": mae_adj,
                       "within1_rate": within1 / len(pairs),
+                      "rank_corr": _spearman(pairs),
                       "hit_rate": len(proj_top & actual_top) / 25.0,
                       "n": len(pairs)})
     if not weeks:
@@ -76,6 +77,12 @@ def backtest(con, season, through_week):
     return {
         "weeks": weeks, "avg_miss": round(avg_miss, 1),
         "accuracy_pct": accuracy_pct,
+        "rank_corr": (round(sum(x["rank_corr"] for x in recent
+                                if x["rank_corr"] is not None) /
+                            max(1, sum(1 for x in recent
+                                       if x["rank_corr"] is not None)), 2)
+                      if any(x["rank_corr"] is not None for x in recent)
+                      else None),
         "adj_gain": round(adj_gain), "hit_rate": round(100 * hit_rate),
         "hit_count": round(25 * hit_rate),
         "sharpest_week": sharpest["week"],

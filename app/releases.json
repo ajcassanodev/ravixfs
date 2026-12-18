@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-18",
+  "version": "2026-12-18.7",
+  "title": "Rank correlation on the accuracy card",
+  "notes": [
+   "Shows how well the projection order matches actual scoring order, with the published-model range for context"
+  ]
+ },
+ {
+  "date": "2026-12-18",
   "version": "2026-12-18.6",
   "title": "Accuracy headline: projections within 1 point",
   "notes": [
