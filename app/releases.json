@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-18",
+  "version": "2026-12-18.2",
+  "title": "Projections cards side by side",
+  "notes": [
+   "Your picks and Points by Position now sit side by side on desktop and stack on mobile"
+  ]
+ },
+ {
+  "date": "2026-12-18",
   "version": "2026-12-18.1",
   "title": "Projections page cleanup: picks card + points by position",
   "notes": [
