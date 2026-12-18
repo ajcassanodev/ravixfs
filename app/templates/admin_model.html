@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Admin · Model{% endblock %}
+{% block brand_sub %}ADMIN CONSOLE{% endblock %}
+{% block ticker %}{% include "_ticker.html" %}{% endblock %}
+{% block content %}
+<h2>Commissioner Admin — Week {{ week }}</h2>
+<div class="admin-tabs">
+  <a class="admin-tab" href="/admin/{{ token }}">Overview</a>
+  <a class="admin-tab" href="/admin/{{ token }}/participation">Participation →</a>
+  <a class="admin-tab" href="/admin/{{ token }}/news">League News →</a>
+  <a class="admin-tab" href="/admin/{{ token }}/audit">Audit log →</a>
+  <span class="admin-tab active">Model</span>
+</div>
+
+<div class="dash-card">
+  <div class="dash-cardt">PROJECTION ACCURACY VISIBILITY</div>
+  <p class="note">The accuracy card below is admin-only until you flip this on. When on, it shows on the projections page for everyone, under the picks and position cards.</p>
+  <form method="post" action="/admin/{{ token }}/model/visibility">
+    <input type="hidden" name="public" value="{{ '0' if accuracy_public else '1' }}">
+    <button type="submit" class="subbtn">{{ 'Hide from projections page' if accuracy_public else 'Show on projections page' }}</button>
+    <span class="note">Currently: {{ 'public' if accuracy_public else 'admin only' }}</span>
+  </form>
+</div>
+
+{% if accuracy %}{% include "_accuracy_card.html" %}
+{% else %}<div class="dash-card"><p class="note">Not enough completed weeks yet to backtest projections.</p></div>{% endif %}
+{% endblock %}

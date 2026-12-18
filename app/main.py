@@ -27,6 +27,7 @@ from . import telegram as _telegram
 from . import pick_actions as _pick_actions
 from . import vs_cpu as _vs_cpu
 from . import analytics as _analytics
+from . import accuracy as _accuracy
 from shared import identity as _identity
 
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
@@ -4071,6 +4072,58 @@ def admin_home(request: Request, token: str):
     })
 
 
+
+def _accuracy_public(con):
+    try:
+        row = con.execute(
+            "SELECT value FROM settings WHERE key = 'accuracy_public'"
+        ).fetchone()
+        return bool(row and row[0] == "1")
+    except Exception:
+        return False
+
+
+def _accuracy_card(con, season, through):
+    try:
+        return _accuracy.backtest(con, season, through)
+    except Exception:
+        return None
+
+
+@app.get("/admin/{token}/model", response_class=HTMLResponse)
+def admin_model(request: Request, token: str):
+    """Model tab: projection accuracy + public visibility switch
+    (Adam, Dec 18, 2026)."""
+    if not _admin_ok(token):
+        raise HTTPException(404, "not found")
+    con = _db.connect()
+    season = _db.current_season(con)
+    week = _db.current_pick_week(con, season)
+    card = _accuracy_card(con, season, week - 1)
+    public = _accuracy_public(con)
+    ticker = _ticker_data(
+        con, season,
+        include_test=_is_staging_host(request.headers.get("host", "")))
+    con.close()
+    return templates.TemplateResponse(request, "admin_model.html", {
+        "request": request, "token": token, "week": week,
+        "accuracy": card, "accuracy_public": public, "ticker": ticker})
+
+
+@app.post("/admin/{token}/model/visibility")
+def admin_model_visibility(token: str, public: str = Form("")):
+    if not _admin_ok(token):
+        raise HTTPException(404, "not found")
+    con = _db.connect()
+    con.execute(
+        "INSERT INTO settings (key, value) VALUES ('accuracy_public', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        ("1" if public == "1" else "0",))
+    con.commit()
+    con.close()
+    return RedirectResponse(f"/admin/{token}/model", status_code=303)
+
+
 @app.get("/admin/{token}/dashboard.json")
 def admin_dashboard_json(request: Request, token: str):
     if not _admin_ok(token):
@@ -4531,6 +4584,8 @@ def _projections_context(con, request, token="", sort="proj", dir="",
         "season": season, "week": week, "through": through,
         "rows": rows, "member": member,
         "picks": pick_kos, "cap": cap, "pos_card": pos_card,
+        "accuracy": (_accuracy_card(con, season, through)
+                     if _accuracy_public(con) else None),
         "scoring": scoring.scoring_map(con),
         "sort": sort if sort in PROJ_SORTS else "proj",
         "dir": dir if dir in ("asc", "desc") else "",

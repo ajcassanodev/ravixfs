@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-12-18",
+  "version": "2026-12-18.3",
+  "title": "Admin Model tab: projection accuracy",
+  "notes": [
+   "New Model tab in admin backtests projection accuracy week by week, with a plain-English explanation under every number",
+   "Commissioner controls whether the accuracy card shows on the projections page"
+  ]
+ },
+ {
+  "date": "2026-12-18",
   "version": "2026-12-18.2",
   "title": "Projections cards side by side",
   "notes": [

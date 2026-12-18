@@ -737,3 +737,19 @@ a.upcoming{opacity:.75;font-style:italic}
 .proj-cards{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
 .proj-cards .dash-card{margin-bottom:14px}
 @media (max-width:760px){.proj-cards{grid-template-columns:1fr}}
+
+/* Accuracy card (Dec 18, 2026) */
+.acc-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:760px){.acc-stats{grid-template-columns:1fr}}
+.acc-stat{border:1px solid var(--line);border-radius:10px;padding:12px}
+.acc-val{font-size:1.4rem;font-weight:800;color:var(--gold)}
+.acc-good{color:#4ade80}
+.acc-lab{font-size:.62rem;color:var(--muted);letter-spacing:.07em;margin-top:2px}
+.acc-exp{font-size:.8rem;line-height:1.55;margin-top:8px}
+.acc-bars{margin-top:14px}
+.acc-brow{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:.8rem}
+.acc-blab{width:56px;color:var(--muted);font-weight:600}
+.acc-track{flex:1;background:var(--line);border-radius:999px;height:10px;overflow:hidden}
+.acc-fill{height:100%;border-radius:999px;background:var(--gold)}
+.acc-best{background:#4ade80}
+.acc-bval{width:52px;text-align:right;font-weight:700}
