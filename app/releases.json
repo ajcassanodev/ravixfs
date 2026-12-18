@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-18",
+  "version": "2026-12-18.9",
+  "title": "Rank correlation stat on the accuracy card",
+  "notes": [
+   "The stat block itself now renders on the Model tab and projections accuracy card"
+  ]
+ },
+ {
+  "date": "2026-12-18",
   "version": "2026-12-18.8",
   "title": "Fix: rank correlation now computes",
   "notes": [
