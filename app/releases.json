@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-18",
+  "version": "2026-12-18.6",
+  "title": "Accuracy headline: projections within 1 point",
+  "notes": [
+   "The accuracy percentage now means the share of projections finishing within 1 point of the actual score \u2014 a fairer measure for low-scoring defensive players"
+  ]
+ },
+ {
+  "date": "2026-12-18",
   "version": "2026-12-18.5",
   "title": "Projection accuracy percentage",
   "notes": [
