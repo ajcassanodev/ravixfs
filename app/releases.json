@@ -5,7 +5,8 @@
   "title": "Trash talk with Vix, rated G / PG-13 / R",
   "notes": [
    "Message the Telegram bot and Vix talks back \u2014 she mirrors how you talk, never past your rating",
-   "Set your rating in the gear menu (default G) or say 'set rating R' to the bot"
+   "Set your rating in the gear menu (default G) or say 'set rating R' to the bot",
+   "Comments are rewritten to your rating \u2014 G viewers see R comments cleaned up"
   ]
  },
  {

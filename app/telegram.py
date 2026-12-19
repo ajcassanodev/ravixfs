@@ -1820,6 +1820,43 @@ _PROFANITY = ("fuck", "shit", "bitch", "dick", "asshole", "damn",
               "hell", "crap", "piss", "bastard", "dumbass", "suck")
 
 
+# Viewer-side comment filtering (Adam, Dec 19, 2026): an R comment
+# is rewritten to the viewer's rating — G viewers see it clean,
+# PG-13 viewers see it mild, R viewers see it as posted. The
+# original is never changed in the database.
+_STRONG_TO_MILD = {
+    "fucking": "freaking", "fucked": "screwed", "fuck": "freak",
+    "shit": "crap", "shitty": "crappy", "bitch": "jerk",
+    "dick": "jerk", "asshole": "jerk", "bastard": "jerk",
+    "piss": "tick", "dumbass": "dummy",
+}
+_MILD_TO_CLEAN = {
+    "damn": "darn", "hell": "heck", "crap": "crud", "crappy": "lousy",
+    "ass": "butt", "suck": "stink", "sucks": "stinks",
+    "sucked": "stunk", "freaking": "flipping", "freak": "flip",
+    "jerk": "rascal", "dummy": "goofball", "screwed": "doomed",
+}
+
+
+def filter_text(text: str, rating: str) -> str:
+    """Rewrite profanity down to the viewer's rating."""
+    if not text or rating == "R":
+        return text
+    out = text
+    maps = [_STRONG_TO_MILD]
+    if rating == "G":
+        maps.append(_MILD_TO_CLEAN)
+    for mapping in maps:
+        for word, clean in sorted(mapping.items(),
+                                  key=lambda kv: -len(kv[0])):
+            out = re.sub(r"\b" + word + r"\b",
+                         lambda m: (clean.capitalize()
+                                    if m.group(0)[:1].isupper()
+                                    else clean),
+                         out, flags=re.IGNORECASE)
+    return out
+
+
 def trash_rating(member) -> str:
     rating = dict(member).get("trash_rating")
     return rating if rating in TRASH_RATINGS else "G"

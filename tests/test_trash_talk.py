@@ -92,5 +92,17 @@ class TrashTalk(unittest.TestCase):
         self.assertIn("No profanity", seen["system"])
 
 
+    def test_filter_text_by_viewer_rating(self):
+        raw = "Your shitty lineup sucks, dick. Damn."
+        self.assertEqual(_tg.filter_text(raw, "R"), raw)
+        pg = _tg.filter_text(raw, "PG13")
+        self.assertNotIn("shit", pg)
+        self.assertNotIn("dick", pg)
+        self.assertIn("Damn", pg)
+        g = _tg.filter_text(raw, "G")
+        for word in ("shit", "dick", "damn", "sucks"):
+            self.assertNotIn(word, g.lower())
+
+
 if __name__ == "__main__":
     unittest.main()

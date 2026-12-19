@@ -3383,7 +3383,7 @@ def _corrections_for_window(con, season: int, week: int, wkey_str: str):
     return blocks
 
 
-def _news_post_view(con, r) -> dict:
+def _news_post_view(con, r, viewer_rating: str = "G") -> dict:
     comments = con.execute(
         "SELECT c.body, c.created_at, m.name AS author FROM news_comments c "
         "JOIN members m ON m.id = c.member_id WHERE c.post_id = ? ORDER BY c.id",
@@ -3408,7 +3408,9 @@ def _news_post_view(con, r) -> dict:
         "author": (r["author"] or "").replace("CPU Smart", "Vix"),
         "kind": r["kind"], "when": _et_news_stamp(r["created_at"]),
         "blocks": blocks, "updated": updated,
-        "comments": [{"author": c["author"], "body": c["body"],
+        "comments": [{"author": c["author"],
+                      "body": _telegram.filter_text(c["body"],
+                                                    viewer_rating),
                       "when": _et_news_stamp(c["created_at"])}
                      for c in comments],
     }
@@ -3434,7 +3436,11 @@ def news_page(request: Request):
         rows = con.execute(
             "SELECT * FROM news_posts WHERE season = ? "
             "ORDER BY created_at DESC, id DESC", (season,)).fetchall()
-        posts = [_news_post_view(con, r) for r in rows]
+        _telegram.ensure_tables(con)
+        viewer_rating = (_telegram.trash_rating(member)
+                         if member else "G")
+        posts = [_news_post_view(con, r, viewer_rating)
+                 for r in rows]
     except Exception:
         posts = []  # news tables predate this deploy
     con.close()
