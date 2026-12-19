@@ -380,6 +380,11 @@ def main(check: bool = False):
             except ImportError:
                 import nflverse_snaps as _snaps
             print(f"snap rows stored: {_snaps.refresh_snaps(con, season)}")
+            try:
+                from poller import depth_charts as _depth
+            except ImportError:
+                import depth_charts as _depth
+            print(f"depth rows stored: {_depth.refresh_depth(con)}")
             n = _telegram.run_injury_alerts(con, season)
             if n:
                 print(f"telegram injury alerts sent: {n}")

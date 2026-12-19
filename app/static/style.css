@@ -769,3 +769,7 @@ a.upcoming{opacity:.75;font-style:italic}
 .pcard-totals{width:100%;border-collapse:collapse;margin-bottom:10px}
 .pcard-totals td{padding:5px 4px;border-bottom:1px solid #16223c}
 .pcard-totals td:last-child{text-align:right;font-weight:700}
+
+.pcard-depth{padding:5px 8px;border-radius:8px;font-size:.85rem}
+.pcard-depth.me{background:#1c2a47;font-weight:800}
+.pcard-slot{color:#8fa3bf;font-weight:700;font-size:.7rem;margin-right:4px}

@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-19",
+  "version": "2026-12-19.2",
+  "title": "Depth chart in the player card",
+  "notes": [
+   "Tap a player to see his team's depth chart at his position, his row highlighted; refreshed daily from Tank01"
+  ]
+ },
+ {
+  "date": "2026-12-19",
   "version": "2026-12-19.1",
   "title": "Position rank badges + player season card",
   "notes": [

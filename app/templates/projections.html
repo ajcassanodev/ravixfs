@@ -196,6 +196,12 @@ Adj = projection adjusted for this week's opponent (INTs thrown, sacks allowed, 
               + '<tr><td>Defensive TDs</td><td>' + ss.totals.def_tds + '</td></tr>'
               + '</table>';
           }
+          if ((d.depth_chart || []).length) {
+            html += '<h4>' + esc(d.team || '') + ' depth chart · ' + esc(d.position_group || '') + '</h4>';
+            d.depth_chart.forEach(function(dc){
+              html += '<div class="pcard-depth' + (dc.me ? ' me' : '') + '"><span class="pcard-slot">' + esc(dc.slot) + '</span> ' + esc(dc.name) + '</div>';
+            });
+          }
           if ((d.weeks || []).length) {
             html += '<h4>Game stats by week</h4><table><tr><th>Wk</th><th>Tkl</th><th>Sack</th>'
               + '<th>FF</th><th>FR</th><th>INT</th><th>Sfty</th><th>TD</th><th>Pts</th></tr>';

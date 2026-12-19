@@ -4692,8 +4692,19 @@ def player_card(player_id: str):
                     "def_tds": tot.get("tds", 0)}}
     except Exception:
         season_summary = None
+    depth = []
+    try:
+        for r in con.execute(
+                "SELECT slot, player_name FROM depth_chart "
+                "WHERE team = ? AND position_group = ? ORDER BY slot",
+                (p["team"], p["position_group"])):
+            depth.append({"slot": r[0], "name": r[1],
+                          "me": r[1] == p["name"]})
+    except Exception:
+        depth = []
     con.close()
     return JSONResponse({
+        "depth_chart": depth,
         "season": season_summary,
         "player_id": p["player_id"], "name": p["name"], "team": p["team"],
         "position": p["position"], "position_group": p["position_group"],
