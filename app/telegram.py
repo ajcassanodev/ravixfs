@@ -152,6 +152,23 @@ def ensure_tables(con) -> None:
         # popup regardless.
         con.execute("ALTER TABLE members ADD COLUMN "
                     "telegram_popup_dismissed INTEGER NOT NULL DEFAULT 0")
+    if "trash_rating" not in cols:
+        # Trash-talk rating (Adam, Dec 19, 2026): 'G' | 'PG13' | 'R',
+        # movie-style. The member's rating is the ceiling for how
+        # Vix talks to them. Default PG-13.
+        con.execute("ALTER TABLE members ADD COLUMN trash_rating "
+                    "TEXT NOT NULL DEFAULT 'G'")
+    if "trash_style" not in cols:
+        # Learned talk style profile (JSON): profanity rate, message
+        # length, caps/exclamation habits. Vix mirrors within the
+        # member's rating ceiling.
+        con.execute("ALTER TABLE members ADD COLUMN trash_style TEXT")
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS telegram_chat_log ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "member_id INTEGER NOT NULL REFERENCES members(id), "
+        "role TEXT NOT NULL, text TEXT NOT NULL, "
+        "created_at TEXT NOT NULL)")
     con.execute(
         "CREATE TABLE IF NOT EXISTS telegram_state ("
         "key TEXT PRIMARY KEY, value TEXT)")
@@ -1297,7 +1314,10 @@ BOT_HELP = (
     "• am I beating Vix\n"
     "• when does Bailey lock\n"
     "Every change asks for your Confirm tap first. Nothing applies "
-    "on its own.")
+    "on its own.\n"
+    "You can also just talk trash with Vix — she talks back at your "
+    "rating (G / PG-13 / R, set it in the gear menu, or say "
+    "\"set rating R\").")
 BOT_UNLINKED = (
     "Hi — to manage picks here, connect first: open the gear menu on "
     "the Prime5 site and tap Connect Telegram. That link carries "
@@ -1308,7 +1328,7 @@ BOT_NO_AI = (
     "try \"who do I have\" — or make the change on the site.")
 _PENDING_TTL = timedelta(minutes=30)
 _INTENTS = {"add_player", "drop_player", "swap_players", "sub_player",
-            "question", "unknown"}
+            "question", "chat", "unknown"}
 
 _BOT_SYSTEM_PROMPT = """\
 You interpret messages to the Ravix Fantasy Sports Telegram bot. \
@@ -1317,7 +1337,7 @@ when earned) and can ask the bot to change picks or answer questions. \
 Vix is the computer opponent.
 
 Reply with ONLY a JSON object, no prose, no code fences:
-{"intent": "add_player"|"drop_player"|"swap_players"|"sub_player"|"question"|"unknown",
+{"intent": "add_player"|"drop_player"|"swap_players"|"sub_player"|"question"|"chat"|"unknown",
  "player_in": "<name as the member stated it, or null>",
  "player_out": "<name as the member stated it, or null>",
  "question_kind": "lineup"|"score"|"vs_vix"|"lock"|"slots"|"leg1"|"general"|null}
@@ -1336,8 +1356,12 @@ and they ask to change a player whose game has started.
 (when does a player lock — put the name in player_in), slots (how \
 many picks/slots left), leg1 (bonus challenge status), general \
 (anything else answerable from the context).
-- unknown: greetings, anything off-topic, or anything you cannot map \
-confidently. Never guess a player name the member did not state.
+- chat: trash talk, banter, opinions, greetings, or conversation \
+with Vix the computer opponent that is not a pick change or a \
+factual question (e.g. "your lineup is trash", "I'm winning this \
+week", "what do you think of my picks").
+- unknown: anything you cannot map confidently. Never guess a \
+player name the member did not state.
 - Copy player names exactly as stated; do not expand nicknames or \
 fix spelling. The member context lists their current picks."""
 
@@ -1774,6 +1798,155 @@ def _apply_action(con, member, action, now=None):
 
 # --------------------------------------------------------- message flow
 
+
+# ------------------------------------------------------- trash talk
+# (2026-12-19.5, Adam) Vix trash-talks members on Telegram at a
+# movie-style rating the member chooses: G (classy), PG-13 (locker
+# room), R (no filter). The rating is a ceiling: Vix mirrors how
+# the member talks (profanity, length, energy) but never past their
+# rating. Roasts stay about the game — picks, lineup, record — never
+# personal. Slurs, threats and harassment are out at every rating.
+TRASH_RATINGS = ("G", "PG13", "R")
+_RATING_RULES = {
+    "G": ("Rating G — classy. No profanity at all. Dry, polite, "
+          "devastatingly smug."),
+    "PG13": ("Rating PG-13 — locker room. Mild profanity is fine "
+             "(damn, hell, crap, ass). No f-bombs or stronger."),
+    "R": ("Rating R — no filter. Full profanity is allowed, "
+          "including calling the member a dick or similar when "
+          "they talk that way first. Match their energy."),
+}
+_PROFANITY = ("fuck", "shit", "bitch", "dick", "asshole", "damn",
+              "hell", "crap", "piss", "bastard", "dumbass", "suck")
+
+
+def trash_rating(member) -> str:
+    rating = dict(member).get("trash_rating")
+    return rating if rating in TRASH_RATINGS else "G"
+
+
+def _learn_style(con, member, text: str) -> dict:
+    """Update the member's talk-style profile from one message."""
+    try:
+        style = json.loads(dict(member).get("trash_style") or "{}")
+    except (ValueError, TypeError):
+        style = {}
+    low = text.lower()
+    words = max(1, len(low.split()))
+    profane = sum(low.count(w) for w in _PROFANITY)
+    n = style.get("messages", 0)
+    style = {
+        "messages": n + 1,
+        "profanity_rate": round(
+            (style.get("profanity_rate", 0) * n + profane / words)
+            / (n + 1), 3),
+        "avg_words": round(
+            (style.get("avg_words", 0) * n + words) / (n + 1), 1),
+        "exclaims": round(
+            (style.get("exclaims", 0) * n
+             + (1 if "!" in text else 0)) / (n + 1), 2),
+    }
+    con.execute("UPDATE members SET trash_style = ? WHERE id = ?",
+                (json.dumps(style), member["id"]))
+    return style
+
+
+def _log_chat(con, member_id: int, role: str, text: str) -> None:
+    con.execute(
+        "INSERT INTO telegram_chat_log (member_id, role, text, "
+        "created_at) VALUES (?, ?, ?, ?)",
+        (member_id, role, text[:1000], _db.utcnow_iso()))
+    con.execute(
+        "DELETE FROM telegram_chat_log WHERE member_id = ? AND id "
+        "NOT IN (SELECT id FROM telegram_chat_log WHERE member_id "
+        "= ? ORDER BY id DESC LIMIT 40)", (member_id, member_id))
+
+
+def _chat_history(con, member_id: int, limit: int = 8) -> list:
+    rows = con.execute(
+        "SELECT role, text FROM telegram_chat_log WHERE member_id "
+        "= ? ORDER BY id DESC LIMIT ?", (member_id, limit)).fetchall()
+    return [dict(r) for r in reversed(rows)]
+
+
+def _vix_chat_reply(con, member, ctx, text: str) -> str:
+    """Vix answers trash talk in character, at the member's rating,
+    grounded in their real lineup/score. Template fallback."""
+    rating = trash_rating(member)
+    style = _learn_style(con, member, text)
+    _log_chat(con, member["id"], "member", text)
+    con.commit()
+    fallback = {
+        "G": "Noted. The standings will do the talking.",
+        "PG13": "Talk is cheap. Your lineup isn't scaring anybody.",
+        "R": "Big talk. Your lineup still sucks.",
+    }[rating]
+    if not _recap.model_configured():
+        _log_chat(con, member["id"], "vix", fallback)
+        con.commit()
+        return fallback
+    facts = {
+        "member_first_name": (member["name"] or "").split()[0],
+        "week": ctx["week"], "week_points": ctx["week_points"],
+        "vix_base_points": ctx["vix_base_points"],
+        "base_points": ctx["base_points"],
+        "picks": [{"name": p["name"], "team": p["team"],
+                   "points": p["points"]} for p in ctx["picks"]],
+        "leg1_challenge": ctx["leg1_challenge"],
+        "leg1_banked": ctx["leg1_banked"],
+    }
+    history = "\n".join(
+        f"{'Member' if h['role'] == 'member' else 'Vix'}: {h['text']}"
+        for h in _chat_history(con, member["id"]))
+    system = (
+        "You are Vix, the computer opponent in Prime5, a weekly "
+        "NFL defensive-player picks game. You trash-talk members "
+        "on Telegram. Dry, confident, smug. Short — one to three "
+        "sentences, like a text. No exclamation marks unless the "
+        "member uses them.\n"
+        + _RATING_RULES[rating] + "\n"
+        "Mirror how the member talks: their profanity level, "
+        "message length and energy — but NEVER past the rating "
+        "above. If they swear hard and the rating allows it, swear "
+        "back. If they are classy, stay classy.\n"
+        "Roast the game only: their picks, lineup, score, record "
+        "against you. Never personal attacks, never family, never "
+        "slurs, threats, or harassment at any rating. Never reveal "
+        "other members' picks or invent stats — use only the facts "
+        "given. If they ask to change picks, tell them to say it "
+        "plainly, like 'swap Rousseau for Parsons'.")
+    user = ("Facts:\n" + json.dumps(facts, indent=1)
+            + "\n\nMember talk style (learned): "
+            + json.dumps(style)
+            + "\n\nRecent conversation:\n" + history
+            + "\n\nReply as Vix to the member's last message.")
+    try:
+        reply = _recap.llm_chat(system, user, max_tokens=220)
+    except Exception as exc:
+        log.warning("vix chat failed: %s", type(exc).__name__)
+        reply = None
+    reply = (reply or "").strip().strip('"') or fallback
+    _log_chat(con, member["id"], "vix", reply)
+    con.commit()
+    return reply
+
+
+def _handle_rating_command(con, member, text: str):
+    """'set rating R' / 'rating pg-13' -> confirmation, else None."""
+    m = re.search(r"\brating\b[^a-z0-9]*(g|pg[- ]?13|r)\b",
+                   text.lower())
+    if not m:
+        return None
+    rating = {"g": "G", "r": "R"}.get(m.group(1).replace("-", "")
+                                       .replace(" ", ""), "PG13")
+    con.execute("UPDATE members SET trash_rating = ? WHERE id = ?",
+                (rating, member["id"]))
+    con.commit()
+    label = {"G": "G — classy", "PG13": "PG-13 — locker room",
+             "R": "R — no filter"}[rating]
+    return f"Rating set to {label}. Talk to me however you want."
+
+
 def _handle_bot_message(con, chat_id, text, now=None) -> None:
     ensure_tables(con)
     member = _linked_member(con, chat_id)
@@ -1781,6 +1954,10 @@ def _handle_bot_message(con, chat_id, text, now=None) -> None:
         _bot_reply(con, chat_id, BOT_UNLINKED)
         return
     ctx = _bot_context(con, member, now)
+    rating_reply = _handle_rating_command(con, member, text)
+    if rating_reply:
+        _bot_reply(con, chat_id, rating_reply)
+        return
     if not _recap.model_configured():
         intent = _parse_question_deterministic(text)
         if intent:
@@ -1807,12 +1984,13 @@ def _handle_bot_message(con, chat_id, text, now=None) -> None:
                        "the site.")
         return
     kind = intent["intent"]
+    if kind in ("chat", "unknown"):
+        _bot_reply(con, chat_id,
+                   _vix_chat_reply(con, member, ctx, text))
+        return
     if kind == "question":
         _bot_reply(con, chat_id,
                    _answer_question(con, member, ctx, intent))
-        return
-    if kind == "unknown":
-        _bot_reply(con, chat_id, BOT_HELP)
         return
     # State-changing intents: resolve names in code, never guess.
     action = {"kind": {"add_player": "add", "drop_player": "drop",

@@ -163,6 +163,10 @@ def _settings_context(request):
                     member.get("telegram_alert_level")
                     if member.get("telegram_alert_level")
                     in _telegram.ALERT_LEVELS else "big"),
+                "settings_trash_rating": (
+                    member.get("trash_rating")
+                    if member.get("trash_rating")
+                    in _telegram.TRASH_RATINGS else "G"),
                 "settings_telegram_url": tg_url}
     except Exception:
         return {}
@@ -3669,7 +3673,8 @@ def save_autopicks(request: Request, token: str,
 def save_telegram(request: Request, token: str, action: str = Form("save"),
                   telegram_opt_in: str = Form(""),
                   telegram_alert_level: str = Form(""),
-                  telegram_analytics_opt_in: str = Form("")):
+                  telegram_analytics_opt_in: str = Form(""),
+                  trash_rating: str = Form("")):
     """Telegram settings from the gear menu (2026-12-12.7): opt-in
     toggle + score-alert tier (action=save), test message
     (action=test), disconnect (action=disconnect). JSON for the
@@ -3730,15 +3735,22 @@ def save_telegram(request: Request, token: str, action: str = Form("save"),
                  else result["telegram_alert_level"])
         analytics_opt = 1 if (
             telegram_analytics_opt_in == "1" and connected) else 0
+        rating = (trash_rating
+                  if trash_rating in _telegram.TRASH_RATINGS
+                  else (member.get("trash_rating")
+                        if member.get("trash_rating")
+                        in _telegram.TRASH_RATINGS else "G"))
         con.execute(
             "UPDATE members SET telegram_opt_in = ?, "
             "telegram_alert_level = ?, "
-            "telegram_analytics_opt_in = ? WHERE id = ?",
-            (opt_in, level, analytics_opt, member["id"]))
+            "telegram_analytics_opt_in = ?, "
+            "trash_rating = ? WHERE id = ?",
+            (opt_in, level, analytics_opt, rating, member["id"]))
         con.commit()
         result["telegram_opt_in"] = bool(opt_in)
         result["telegram_alert_level"] = level
         result["telegram_analytics_opt_in"] = bool(analytics_opt)
+        result["trash_rating"] = rating
     con.close()
     if wants_json:
         return JSONResponse(result,

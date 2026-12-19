@@ -302,10 +302,13 @@ class TestQuestions(BotBase):
         self.message("when does mafe lock")
         self.assertIn("Boye Mafe locks", self.last_text())
 
-    def test_unknown_gets_help(self):
+    def test_unknown_goes_to_vix_chat(self):
+        # 2026-12-19.5: greetings/banter route to Vix trash talk,
+        # not the help text.
         self.llm_reply = _intent("unknown")
         self.message("hello there")
-        self.assertIn("manage your picks", self.last_text())
+        self.assertNotIn("manage your picks", self.last_text())
+        self.assertTrue(self.last_text())
 
 
 class TestNoModelKey(BotBase):

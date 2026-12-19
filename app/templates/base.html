@@ -88,6 +88,13 @@
                   <label><input type="radio" name="telegram_alert_level" value="every"{% if settings_telegram_alert_level == 'every' %} checked{% endif %}>Every score</label>
                 </div>
                 <div class="settings-desc">Big plays: sacks, turnovers, safeties, defensive TDs. Every score adds tackles too.</div>
+                <div class="alert-level-label">Trash talk rating</div>
+                <div class="alert-levels" role="radiogroup" aria-label="Trash talk rating">
+                  <label><input type="radio" name="trash_rating" value="G"{% if settings_trash_rating == 'G' %} checked{% endif %}>G · Classy</label>
+                  <label><input type="radio" name="trash_rating" value="PG13"{% if settings_trash_rating == 'PG13' %} checked{% endif %}>PG-13 · Locker room</label>
+                  <label><input type="radio" name="trash_rating" value="R"{% if settings_trash_rating == 'R' %} checked{% endif %}>R · No filter</label>
+                </div>
+                <div class="settings-desc">How Vix talks to you on Telegram. She mirrors how you talk, never past your rating. Default is G — crank it up if you want it raw.</div>
                 <div class="telegram-actions">
                   <button type="submit" name="action" value="test" class="telegram-link" id="telegramTest">Send test message</button>
                   <span aria-hidden="true">·</span>

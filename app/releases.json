@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-12-19",
+  "version": "2026-12-19.5",
+  "title": "Trash talk with Vix, rated G / PG-13 / R",
+  "notes": [
+   "Message the Telegram bot and Vix talks back \u2014 she mirrors how you talk, never past your rating",
+   "Set your rating in the gear menu (default G) or say 'set rating R' to the bot"
+  ]
+ },
+ {
+  "date": "2026-12-19",
   "version": "2026-12-19.4",
   "title": "Projections list matches the page cards",
   "notes": [
