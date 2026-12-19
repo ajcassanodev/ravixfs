@@ -3385,7 +3385,9 @@ def _corrections_for_window(con, season: int, week: int, wkey_str: str):
 
 def _news_post_view(con, r, viewer_rating: str = "G") -> dict:
     comments = con.execute(
-        "SELECT c.body, c.created_at, m.name AS author FROM news_comments c "
+        "SELECT c.body, c.created_at, "
+        "COALESCE(c.source, 'web') AS source, m.name AS author "
+        "FROM news_comments c "
         "JOIN members m ON m.id = c.member_id WHERE c.post_id = ? ORDER BY c.id",
         (r["id"],)).fetchall()
     # Stored posts from before the rename say CPU Smart; she is Vix
@@ -3411,6 +3413,7 @@ def _news_post_view(con, r, viewer_rating: str = "G") -> dict:
         "comments": [{"author": c["author"],
                       "body": _telegram.filter_text(c["body"],
                                                     viewer_rating),
+                      "source": c["source"],
                       "when": _et_news_stamp(c["created_at"])}
                      for c in comments],
     }

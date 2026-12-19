@@ -104,5 +104,36 @@ class TrashTalk(unittest.TestCase):
             self.assertNotIn(word, g.lower())
 
 
+    def test_telegram_reply_posts_to_news(self):
+        self.con.execute(
+            "INSERT INTO news_posts (id, season, week, window_key, "
+            "kind, headline, body, author, created_at) VALUES "
+            "(1, 2026, 15, 'sun-early', 'auto', 'Week 15 recap', "
+            "'body', 'Prime5 Wire', '2026-12-19T00:00:00Z')")
+        self.con.execute(
+            "INSERT INTO telegram_news_messages (member_id, "
+            "message_id, season, week, window_key) VALUES "
+            "(1, 555, 2026, 15, 'sun-early')")
+        self.con.commit()
+        sent = []
+        with mock.patch.object(_tg, "send_message",
+                               lambda cid, text, **k: sent.append(text) or True), \
+                mock.patch.object(_tg._recap, "model_configured",
+                                  return_value=False):
+            handled = _tg._handle_news_reply(
+                self.con, self.member(), "123", "Chris is cooked",
+                555)
+        self.assertTrue(handled)
+        rows = self.con.execute(
+            "SELECT body, source FROM news_comments ORDER BY id"
+        ).fetchall()
+        self.assertEqual(rows[0]["body"], "Chris is cooked")
+        self.assertEqual(rows[0]["source"], "telegram")
+        self.assertIn("Posted to League News", sent[0])
+        # Non-reply / unknown message falls through to normal chat.
+        self.assertFalse(_tg._handle_news_reply(
+            self.con, self.member(), "123", "hi", 999))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -28,7 +28,7 @@
   <div class="news-comments">
     {% for c in p.comments %}
     <div class="news-comment">
-      <div class="news-comment-meta"><b>{{ c.author }}</b><span>{{ c.when }}</span></div>
+      <div class="news-comment-meta"><b>{{ c.author }}</b>{% if c.source == 'telegram' %}<span class="news-via">via Telegram</span>{% endif %}<span>{{ c.when }}</span></div>
       <p>{{ c.body }}</p>
     </div>
     {% endfor %}

@@ -170,6 +170,20 @@ def ensure_tables(con) -> None:
         "role TEXT NOT NULL, text TEXT NOT NULL, "
         "created_at TEXT NOT NULL)")
     con.execute(
+        "CREATE TABLE IF NOT EXISTS telegram_news_messages ("
+        "member_id INTEGER NOT NULL, message_id INTEGER NOT NULL, "
+        "season INTEGER NOT NULL, week INTEGER NOT NULL, "
+        "window_key TEXT NOT NULL, "
+        "PRIMARY KEY (member_id, message_id))")
+    try:
+        nc_cols = {r["name"] for r in con.execute(
+            "PRAGMA table_info(news_comments)")}
+        if nc_cols and "source" not in nc_cols:
+            con.execute("ALTER TABLE news_comments ADD COLUMN "
+                        "source TEXT NOT NULL DEFAULT 'web'")
+    except Exception:
+        pass
+    con.execute(
         "CREATE TABLE IF NOT EXISTS telegram_state ("
         "key TEXT PRIMARY KEY, value TEXT)")
     con.execute(
@@ -255,6 +269,21 @@ def send_message(chat_id, text: str, reply_markup=None) -> bool:
         payload["reply_markup"] = reply_markup
     result = _api("sendMessage", payload)
     return result is not None
+
+
+def send_message_id(chat_id, text: str, reply_markup=None):
+    """Like send_message but returns Telegram's message_id (or
+    None) so swipe-replies can be mapped back to what we sent."""
+    if not chat_id or not configured():
+        return None
+    payload = {"chat_id": chat_id, "text": text,
+               "disable_web_page_preview": True}
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    result = _api("sendMessage", payload)
+    if isinstance(result, dict):
+        return result.get("message_id")
+    return None
 
 
 def link_code_for(con, member_id: int) -> str:
@@ -487,7 +516,8 @@ def handle_update(con, update) -> bool:
     if command.startswith("/"):
         _bot_reply(con, chat_id, BOT_HELP)
         return False
-    _handle_bot_message(con, chat_id, text)
+    reply_to = (msg.get("reply_to_message") or {}).get("message_id")
+    _handle_bot_message(con, chat_id, text, reply_to=reply_to)
     return False
 
 
@@ -773,6 +803,7 @@ def run_lock_warnings(con, season: int, base_url: str,
                     f"Make your picks: {base_url}/submit/{m['pick_token']}")
             try:
                 ok = send_message(m["telegram_chat_id"], text)
+
             except TelegramBlocked:
                 mark_disconnected(con, m["id"])
                 break
@@ -917,7 +948,8 @@ def run_recap_messages(con, season: int, base_url: str,
                         members).get(member["name"])
                 text = _recap_message(parts, base_url, m["pick_token"],
                                       analytics, win["pick_week"])
-                ok = send_message(m["telegram_chat_id"], text)
+                msg_id = send_message_id(m["telegram_chat_id"], text)
+                ok = msg_id is not None
             except TelegramBlocked:
                 mark_disconnected(con, m["id"])
                 con.commit()
@@ -928,6 +960,12 @@ def run_recap_messages(con, season: int, base_url: str,
                             m["id"], type(exc).__name__)
                 continue
             if ok:
+                con.execute(
+                    "INSERT OR REPLACE INTO telegram_news_messages "
+                    "(member_id, message_id, season, week, window_key) "
+                    "VALUES (?,?,?,?,?)",
+                    (m["id"], msg_id, season, win["week"],
+                     win["window_key"]))
                 con.execute(
                     "INSERT OR IGNORE INTO telegram_recaps (season, "
                     "week, window_key, member_id, sent_at) "
@@ -1256,6 +1294,7 @@ def _run_score_alerts_locked(con, season, now_utc) -> int:
                     text = "\n".join(lines + [" · ".join(context)])
                 try:
                     ok = send_message(m["telegram_chat_id"], text)
+
                 except TelegramBlocked:
                     mark_disconnected(con, m["id"])
                     con.commit()
@@ -1984,11 +2023,63 @@ def _handle_rating_command(con, member, text: str):
     return f"Rating set to {label}. Talk to me however you want."
 
 
-def _handle_bot_message(con, chat_id, text, now=None) -> None:
+
+def _handle_news_reply(con, member, chat_id, text, reply_to) -> bool:
+    """Swipe-reply to a recap message -> comment on that League
+    News post + Vix answers in the thread (Adam, Dec 19, 2026).
+    Returns True when the reply was consumed as a news reply."""
+    if not reply_to:
+        return False
+    row = con.execute(
+        "SELECT * FROM telegram_news_messages WHERE member_id = ? "
+        "AND message_id = ?", (member["id"], reply_to)).fetchone()
+    if not row:
+        return False
+    post = con.execute(
+        "SELECT id, headline FROM news_posts WHERE season = ? "
+        "AND week = ? AND window_key = ?",
+        (row["season"], row["week"], row["window_key"])).fetchone()
+    if not post:
+        post = con.execute(
+            "SELECT id, headline FROM news_posts WHERE season = ? "
+            "AND week = ? ORDER BY id DESC LIMIT 1",
+            (row["season"], row["week"])).fetchone()
+    if not post:
+        _bot_reply(con, chat_id,
+                   "That news post isn't up yet — try again in a "
+                   "few minutes, or reply on the site.")
+        return True
+    now = _db.utcnow_iso()
+    con.execute(
+        "INSERT INTO news_comments (post_id, member_id, body, "
+        "created_at, source) VALUES (?, ?, ?, ?, 'telegram')",
+        (post["id"], member["id"], text[:2000], now))
+    con.commit()
+    # Vix answers in the thread, at the member's rating. Her
+    # comment is stored raw and filtered per viewer like any other.
+    ctx = _bot_context(con, member)
+    vix_line = _vix_chat_reply(con, member, ctx, text)
+    smart_id = _bonus._smart_id(con)
+    if smart_id:
+        con.execute(
+            "INSERT INTO news_comments (post_id, member_id, body, "
+            "created_at, source) VALUES (?, ?, ?, ?, 'vix')",
+            (post["id"], smart_id, vix_line, _db.utcnow_iso()))
+        con.commit()
+    _bot_reply(con, chat_id,
+               f"Posted to League News under \"{post['headline']}\". "
+               "Vix answered in the thread.")
+    return True
+
+
+def _handle_bot_message(con, chat_id, text, now=None,
+                        reply_to=None) -> None:
     ensure_tables(con)
     member = _linked_member(con, chat_id)
     if not member:
         _bot_reply(con, chat_id, BOT_UNLINKED)
+        return
+    if _handle_news_reply(con, member, chat_id, text, reply_to):
         return
     ctx = _bot_context(con, member, now)
     rating_reply = _handle_rating_command(con, member, text)

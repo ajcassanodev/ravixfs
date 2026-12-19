@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-12-19",
+  "version": "2026-12-19.6",
+  "title": "Reply to League News from Telegram",
+  "notes": [
+   "Swipe-reply to a recap message in Telegram and it posts under that League News post, tagged via Telegram",
+   "Vix answers you in the thread, at your trash talk rating"
+  ]
+ },
+ {
+  "date": "2026-12-19",
   "version": "2026-12-19.5",
   "title": "Trash talk with Vix, rated G / PG-13 / R",
   "notes": [
