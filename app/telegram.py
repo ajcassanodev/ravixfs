@@ -1949,6 +1949,12 @@ def _vix_chat_reply(con, member, ctx, text: str) -> str:
     """Vix answers trash talk in character, at the member's rating,
     grounded in their real lineup/score. Template fallback."""
     rating = trash_rating(member)
+    try:
+        from . import moderation as _moderation
+    except ImportError:
+        import moderation as _moderation
+    _moderation.flag_if_needed(con, member, "Telegram chat with Vix",
+                               text)
     style = _learn_style(con, member, text)
     _log_chat(con, member["id"], "member", text)
     con.commit()
@@ -2099,6 +2105,12 @@ def _handle_news_reply(con, member, chat_id, text, reply_to) -> bool:
         "created_at, source) VALUES (?, ?, ?, ?, 'telegram')",
         (post["id"], member["id"], text[:2000], now))
     con.commit()
+    try:
+        from . import moderation as _moderation
+    except ImportError:
+        import moderation as _moderation
+    _moderation.flag_if_needed(con, member,
+                               "League News reply via Telegram", text)
     # Vix answers in the thread, at the member's rating. Her
     # comment is stored raw and filtered per viewer like any other.
     ctx = _bot_context(con, member)

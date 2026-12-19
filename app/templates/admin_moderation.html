@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Admin · Moderation{% endblock %}
+{% block brand_sub %}ADMIN CONSOLE{% endblock %}
+{% block ticker %}{% include "_ticker.html" %}{% endblock %}
+{% block content %}
+<h2>Commissioner Admin — Moderation</h2>
+<div class="admin-tabs">
+  <a class="admin-tab" href="/admin/{{ token }}">Overview</a>
+  <a class="admin-tab" href="/admin/{{ token }}/participation">Participation →</a>
+  <a class="admin-tab" href="/admin/{{ token }}/news">League News →</a>
+  <a class="admin-tab" href="/admin/{{ token }}/audit">Audit log →</a>
+  <a class="admin-tab" href="/admin/{{ token }}/model">Model →</a>
+  <span class="admin-tab active">Moderation{% if pending %} ({{ pending }}){% endif %}</span>
+</div>
+
+<p class="note">Threats, slurs, and targeted harassment are flagged automatically and emailed to info@ravixfs.com. Profanity and game trash talk never flag. One warning only — a second confirmed incident terminates the account on review.</p>
+
+{% if not incidents %}
+<div class="dash-card"><p class="note" style="margin:0">No incidents. Clean league.</p></div>
+{% endif %}
+
+{% for i in incidents %}
+<div class="dash-card">
+  <div class="dash-cardt">{{ i.category|upper }} · {{ i.status|upper }}</div>
+  <p class="note" style="margin:4px 0"><b>{{ i.member_name }}</b> · {{ i.source }} · {{ i.created_at }} · prior incidents: {{ i.prior }} · warnings: {{ i.warnings }}</p>
+  <div class="news-body">{{ i.body }}</div>
+  {% if i.status == 'pending' %}
+  <form method="post" action="/admin/{{ token }}/moderation/{{ i.id }}" style="display:flex;gap:8px;margin-top:10px">
+    <button type="submit" name="action" value="ignore" class="subbtn">Ignore</button>
+    <button type="submit" name="action" value="warn" class="subbtn">{% if i.warnings >= 1 %}Confirm — terminate (2nd incident){% else %}Warn{% endif %}</button>
+    <button type="submit" name="action" value="terminate" class="subbtn" style="background:#dc2626;color:#fff">Terminate</button>
+  </form>
+  {% endif %}
+</div>
+{% endfor %}
+{% endblock %}

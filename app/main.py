@@ -28,6 +28,7 @@ from . import pick_actions as _pick_actions
 from . import vs_cpu as _vs_cpu
 from . import analytics as _analytics
 from . import accuracy as _accuracy
+from . import moderation as _moderation
 from shared import identity as _identity
 
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
@@ -3474,6 +3475,7 @@ def news_reply(request: Request, post_id: int, body: str = Form("")):
         (post_id, member["id"], body,
          datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
     con.commit()
+    _moderation.flag_if_needed(con, member, "League News reply", body)
     try:
         _telegram.notify_news_reply(con, post, member, body)
     except Exception:
@@ -4115,6 +4117,52 @@ def _accuracy_card(con, season, through):
         return _accuracy.backtest(con, season, through)
     except Exception:
         return None
+
+
+
+@app.get("/admin/{token}/moderation", response_class=HTMLResponse)
+def admin_moderation(request: Request, token: str):
+    """Moderation queue (Adam, Dec 19, 2026): flagged threats,
+    slurs, harassment. Ignore / Warn / Terminate; one warning
+    only, second confirmed incident auto-terminates on review."""
+    if not _admin_ok(token):
+        raise HTTPException(404, "not found")
+    con = _db.connect()
+    _moderation.ensure_tables(con)
+    rows = con.execute(
+        "SELECT i.*, m.name AS member_name FROM "
+        "moderation_incidents i JOIN members m ON m.id = i.member_id "
+        "ORDER BY (i.status = 'pending') DESC, i.id DESC "
+        "LIMIT 100").fetchall()
+    incidents = []
+    for r in rows:
+        d = dict(r)
+        d["prior"] = _moderation.incident_count(con, r["member_id"]) - 1
+        d["warnings"] = _moderation.warning_count(con, r["member_id"])
+        incidents.append(d)
+    pending = sum(1 for i in incidents if i["status"] == "pending")
+    season = _db.current_season(con)
+    ticker = _ticker_data(
+        con, season,
+        include_test=_is_staging_host(request.headers.get("host", "")))
+    con.close()
+    return templates.TemplateResponse(
+        request, "admin_moderation.html",
+        {"request": request, "token": token,
+         "incidents": incidents, "pending": pending,
+         "ticker": ticker})
+
+
+@app.post("/admin/{token}/moderation/{incident_id}")
+def admin_moderation_review(token: str, incident_id: int,
+                            action: str = Form("")):
+    if not _admin_ok(token):
+        raise HTTPException(404, "not found")
+    con = _db.connect()
+    _moderation.review(con, incident_id, action)
+    con.close()
+    return RedirectResponse(f"/admin/{token}/moderation",
+                            status_code=303)
 
 
 @app.get("/admin/{token}/model", response_class=HTMLResponse)

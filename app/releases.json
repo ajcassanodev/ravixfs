@@ -1,6 +1,15 @@
 [
  {
   "date": "2026-12-19",
+  "version": "2026-12-19.7",
+  "title": "Conduct moderation: one warning, then termination",
+  "notes": [
+   "Threats, slurs, and targeted harassment are flagged for commissioner review \u2014 profanity and trash talk never flag",
+   "One official warning by email; a second confirmed incident terminates the account"
+  ]
+ },
+ {
+  "date": "2026-12-19",
   "version": "2026-12-19.6",
   "title": "Reply to League News from Telegram",
   "notes": [
