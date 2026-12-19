@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-19",
+  "version": "2026-12-19.4",
+  "title": "Projections list matches the page cards",
+  "notes": [
+   "The player list now sits in the same card style as Your Picks and Points by Position"
+  ]
+ },
+ {
+  "date": "2026-12-19",
   "version": "2026-12-19.3",
   "title": "Depth chart names link to their player cards",
   "notes": [

@@ -775,3 +775,12 @@ a.upcoming{opacity:.75;font-style:italic}
 .pcard-slot{color:#8fa3bf;font-weight:700;font-size:.7rem;margin-right:4px}
 
 .pcard-dlink{background:none;border:none;color:#7fb3ff;cursor:pointer;font:inherit;padding:0;text-decoration:underline}
+
+/* Projections list in card language (Adam, Dec 19) */
+.proj-list-card .table-scroll{margin:0;padding:0}
+.proj-list-card table.projections{margin:0;font-size:.88rem}
+.proj-list-card table.projections th,.proj-list-card table.projections td{border:none;border-bottom:1px solid var(--line);padding:.55rem .45rem}
+.proj-list-card table.projections th{background:none;font-size:.65rem;letter-spacing:.07em}
+.proj-list-card table.projections tr:nth-child(even) td{background:none}
+.proj-list-card table.projections tr.top25 td{background:rgba(245,196,81,.07)}
+.proj-list-card table.projections td.adjcol{font-weight:800;color:var(--gold)}
