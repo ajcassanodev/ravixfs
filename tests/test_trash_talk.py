@@ -135,5 +135,41 @@ class TrashTalk(unittest.TestCase):
             self.con, self.member(), "123", "hi", 999))
 
 
+    def test_thread_reply_notifies_telegram_participants(self):
+        self.con.execute(
+            "INSERT INTO members (id, name, pick_token, "
+            "telegram_chat_id, telegram_opt_in, trash_rating) "
+            "VALUES (2, 'Chris Cassano', 'tok2', '999', 1, 'G')")
+        self.con.execute(
+            "INSERT INTO news_posts (id, season, week, window_key, "
+            "kind, headline, body, author, created_at) VALUES "
+            "(1, 2026, 15, 'sun-early', 'auto', 'Week 15 recap', "
+            "'body', 'Prime5 Wire', '2026-12-19T00:00:00Z')")
+        self.con.execute(
+            "INSERT INTO news_comments (post_id, member_id, body, "
+            "created_at) VALUES (1, 2, 'first', "
+            "'2026-12-19T00:00:00Z')")
+        self.con.commit()
+        post = self.con.execute(
+            "SELECT * FROM news_posts WHERE id = 1").fetchone()
+        sent = []
+        with mock.patch.object(_tg, "configured",
+                               return_value=True), \
+                mock.patch.object(
+                    _tg, "send_message_id",
+                    lambda cid, text, **k: sent.append((cid, text))
+                    or 777):
+            n = _tg.notify_news_reply(
+                self.con, post, self.member(),
+                "your shitty lineup sucks")
+        self.assertEqual(n, 1)
+        self.assertEqual(sent[0][0], "999")
+        self.assertNotIn("shit", sent[0][1])  # G recipient, cleaned
+        row = self.con.execute(
+            "SELECT * FROM telegram_news_messages WHERE "
+            "member_id = 2").fetchone()
+        self.assertEqual(row["message_id"], 777)
+
+
 if __name__ == "__main__":
     unittest.main()

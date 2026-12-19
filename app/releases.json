@@ -5,7 +5,8 @@
   "title": "Reply to League News from Telegram",
   "notes": [
    "Swipe-reply to a recap message in Telegram and it posts under that League News post, tagged via Telegram",
-   "Vix answers you in the thread, at your trash talk rating"
+   "Vix answers you in the thread, at your trash talk rating",
+   "Thread replies go back out to Telegram for everyone in the conversation, filtered to their rating"
   ]
  },
  {

@@ -2024,6 +2024,50 @@ def _handle_rating_command(con, member, text: str):
 
 
 
+
+def notify_news_reply(con, post, author, body: str) -> int:
+    """Thread reply -> Telegram for everyone already in the thread
+    (Adam, Dec 19, 2026: two-way). Each recipient sees the reply
+    filtered to their own trash rating, and swipe-replying to the
+    notification posts back into the same thread. Returns sent."""
+    if not configured():
+        return 0
+    ensure_tables(con)
+    smart_id = _bonus._smart_id(con)
+    rows = con.execute(
+        "SELECT DISTINCT m.* FROM news_comments c "
+        "JOIN members m ON m.id = c.member_id "
+        "WHERE c.post_id = ? AND m.id != ? "
+        "AND m.telegram_chat_id IS NOT NULL "
+        "AND m.telegram_opt_in = 1",
+        (post["id"], author["id"])).fetchall()
+    sent = 0
+    for m in rows:
+        if smart_id and m["id"] == smart_id:
+            continue
+        text = (f"League News — {post['headline']}\n"
+                f"{author['name']}: "
+                f"{filter_text(body, trash_rating(m))}\n"
+                "Swipe-reply to answer in the thread.")
+        try:
+            msg_id = send_message_id(m["telegram_chat_id"], text)
+        except TelegramBlocked:
+            mark_disconnected(con, m["id"])
+            continue
+        if msg_id is None:
+            continue
+        if dict(post).get("window_key"):
+            con.execute(
+                "INSERT OR REPLACE INTO telegram_news_messages "
+                "(member_id, message_id, season, week, window_key) "
+                "VALUES (?,?,?,?,?)",
+                (m["id"], msg_id, post["season"], post["week"],
+                 post["window_key"]))
+        sent += 1
+    con.commit()
+    return sent
+
+
 def _handle_news_reply(con, member, chat_id, text, reply_to) -> bool:
     """Swipe-reply to a recap message -> comment on that League
     News post + Vix answers in the thread (Adam, Dec 19, 2026).
@@ -2036,12 +2080,12 @@ def _handle_news_reply(con, member, chat_id, text, reply_to) -> bool:
     if not row:
         return False
     post = con.execute(
-        "SELECT id, headline FROM news_posts WHERE season = ? "
+        "SELECT * FROM news_posts WHERE season = ? "
         "AND week = ? AND window_key = ?",
         (row["season"], row["week"], row["window_key"])).fetchone()
     if not post:
         post = con.execute(
-            "SELECT id, headline FROM news_posts WHERE season = ? "
+            "SELECT * FROM news_posts WHERE season = ? "
             "AND week = ? ORDER BY id DESC LIMIT 1",
             (row["season"], row["week"])).fetchone()
     if not post:
@@ -2066,6 +2110,7 @@ def _handle_news_reply(con, member, chat_id, text, reply_to) -> bool:
             "created_at, source) VALUES (?, ?, ?, ?, 'vix')",
             (post["id"], smart_id, vix_line, _db.utcnow_iso()))
         con.commit()
+    notify_news_reply(con, post, member, text)
     _bot_reply(con, chat_id,
                f"Posted to League News under \"{post['headline']}\". "
                "Vix answered in the thread.")

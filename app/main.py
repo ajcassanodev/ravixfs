@@ -3464,7 +3464,7 @@ def news_reply(request: Request, post_id: int, body: str = Form("")):
     member = con.execute(
         "SELECT * FROM members WHERE pick_token = ?", (tok,)).fetchone()
     post = con.execute(
-        "SELECT id FROM news_posts WHERE id = ?", (post_id,)).fetchone()
+        "SELECT * FROM news_posts WHERE id = ?", (post_id,)).fetchone()
     if member is None or post is None:
         con.close()
         raise HTTPException(404, "not found")
@@ -3474,6 +3474,10 @@ def news_reply(request: Request, post_id: int, body: str = Form("")):
         (post_id, member["id"], body,
          datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
     con.commit()
+    try:
+        _telegram.notify_news_reply(con, post, member, body)
+    except Exception:
+        pass  # notification never blocks the reply itself
     con.close()
     return RedirectResponse(f"/news#post-{post_id}", status_code=303)
 
