@@ -361,7 +361,26 @@ def projections(con, season: int, through_week: int):
             "position_group": r["position_group"] or "",
             "status": r["pstatus"] or "",
             "gp": r["gp"], "avg": avg, "proj_pts": round(proj, 2),
-            "season_pts": round(season_pts, 2),
+            "season_pts": round(season_pts, 2), "tot": tot,
         })
+    # Position rank by season points earned (Adam, Dec 19): ties share
+    # the rank and read #T4; next rank skips.
+    by_group = {}
+    for d in out:
+        by_group.setdefault(d["position_group"], []).append(d)
+    for group in by_group.values():
+        group.sort(key=lambda d: -d["season_pts"])
+        rank = 0
+        prev = None
+        for i, d in enumerate(group, 1):
+            if d["season_pts"] != prev:
+                rank = i
+                prev = d["season_pts"]
+                tied = (i < len(group)
+                        and group[i]["season_pts"] == d["season_pts"])
+            else:
+                tied = True
+            d["pos_rank"] = rank
+            d["pos_rank_label"] = f"#T{rank}" if tied else f"#{rank}"
     out.sort(key=lambda d: d["proj_pts"], reverse=True)
     return out

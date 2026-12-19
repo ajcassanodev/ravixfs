@@ -4672,8 +4672,29 @@ def player_card(player_id: str):
         stats = {k: (r[k] or 0) for k in scoring.STAT_KEYS}
         pts = sum(stats[k] * cfg.get(k, 0) for k in scoring.STAT_KEYS)
         weeks.append({"week": r["week"], "stats": stats, "points": round(pts, 1)})
+    season_summary = None
+    try:
+        pool = scoring.projections(con, season, cur_pick - 1)
+        me = next((r for r in pool if r["player_id"] == player_id), None)
+        if me:
+            tot = me.get("tot") or {}
+            season_summary = {
+                "points": round(me["season_pts"], 1),
+                "rank_label": me.get("pos_rank_label"),
+                "per_game": round(me["season_pts"] / me["gp"], 1)
+                if me.get("gp") else 0,
+                "totals": {
+                    "tackles": tot.get("tkl", 0), "sacks": tot.get("sacks", 0),
+                    "forced_fumbles": tot.get("ff", 0),
+                    "fumble_recoveries": tot.get("fr", 0),
+                    "interceptions": tot.get("ints", 0),
+                    "safeties": tot.get("saf", 0),
+                    "def_tds": tot.get("tds", 0)}}
+    except Exception:
+        season_summary = None
     con.close()
     return JSONResponse({
+        "season": season_summary,
         "player_id": p["player_id"], "name": p["name"], "team": p["team"],
         "position": p["position"], "position_group": p["position_group"],
         "status": p["status"], "warnings": warnings, "weeks": weeks,

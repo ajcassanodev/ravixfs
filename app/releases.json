@@ -1,5 +1,13 @@
 [
  {
+  "date": "2026-12-19",
+  "version": "2026-12-19.1",
+  "title": "Position rank badges + player season card",
+  "notes": [
+   "Projections rows show each player's rank at his position by season points earned (ties read #T4); tapping a player shows points earned, rank, per-game and season stat totals"
+  ]
+ },
+ {
   "date": "2026-12-18",
   "version": "2026-12-18.11",
   "title": "Projection recipe tests on the Model tab",

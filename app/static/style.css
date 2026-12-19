@@ -760,3 +760,12 @@ a.upcoming{opacity:.75;font-style:italic}
 .acc-scale{height:8px;border-radius:99px;background:linear-gradient(90deg,#3a2b2b,#5c4a1f,#2f5c3a);margin:10px 0 4px;position:relative}
 .acc-pin{position:absolute;top:-3px;width:14px;height:14px;border-radius:50%;background:#f5c451;border:2px solid #0b1220;transform:translateX(-50%)}
 .acc-ends{display:flex;justify-content:space-between;font-size:.65rem;color:var(--muted,#8fa3bf)}
+
+.posrank{display:inline-block;background:#1c2a47;color:#f5c451;font-weight:800;font-size:.68rem;border-radius:6px;padding:2px 6px;margin-right:6px;min-width:28px;text-align:center}
+.pcard-season{display:flex;gap:8px;margin:10px 0}
+.pcard-stat{flex:1;background:#0d1626;border:1px solid #1a2742;border-radius:10px;padding:10px;text-align:center}
+.pcard-sval{font-size:1.3rem;font-weight:800;color:#f5c451}
+.pcard-slab{font-size:.6rem;color:#8fa3bf;letter-spacing:.07em}
+.pcard-totals{width:100%;border-collapse:collapse;margin-bottom:10px}
+.pcard-totals td{padding:5px 4px;border-bottom:1px solid #16223c}
+.pcard-totals td:last-child{text-align:right;font-weight:700}
