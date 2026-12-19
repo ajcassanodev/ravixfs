@@ -4698,7 +4698,11 @@ def player_card(player_id: str):
                 "SELECT slot, player_name FROM depth_chart "
                 "WHERE team = ? AND position_group = ? ORDER BY slot",
                 (p["team"], p["position_group"])):
+            match = con.execute(
+                "SELECT player_id FROM players WHERE name = ? AND team = ?",
+                (r[1], p["team"])).fetchone()
             depth.append({"slot": r[0], "name": r[1],
+                          "player_id": match[0] if match else None,
                           "me": r[1] == p["name"]})
     except Exception:
         depth = []

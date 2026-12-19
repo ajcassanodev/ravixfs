@@ -773,3 +773,5 @@ a.upcoming{opacity:.75;font-style:italic}
 .pcard-depth{padding:5px 8px;border-radius:8px;font-size:.85rem}
 .pcard-depth.me{background:#1c2a47;font-weight:800}
 .pcard-slot{color:#8fa3bf;font-weight:700;font-size:.7rem;margin-right:4px}
+
+.pcard-dlink{background:none;border:none;color:#7fb3ff;cursor:pointer;font:inherit;padding:0;text-decoration:underline}

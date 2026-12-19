@@ -166,9 +166,7 @@ Adj = projection adjusted for this week's opponent (INTs thrown, sacks allowed, 
   overlay.addEventListener('click', function(e){ if (e.target === overlay) close(); });
   overlay.querySelector('.pcard-close').addEventListener('click', close);
   document.addEventListener('keydown', function(e){ if (e.key === 'Escape') close(); });
-  document.querySelectorAll('.plink').forEach(function(btn){
-    btn.addEventListener('click', function(){
-      var pid = btn.getAttribute('data-pid');
+  function loadPlayer(pid){
       overlay.hidden = false;
       body.innerHTML = '<p class="note">Loading…</p>';
       fetch('/player/' + encodeURIComponent(pid) + '.json')
@@ -199,7 +197,10 @@ Adj = projection adjusted for this week's opponent (INTs thrown, sacks allowed, 
           if ((d.depth_chart || []).length) {
             html += '<h4>' + esc(d.team || '') + ' depth chart · ' + esc(d.position_group || '') + '</h4>';
             d.depth_chart.forEach(function(dc){
-              html += '<div class="pcard-depth' + (dc.me ? ' me' : '') + '"><span class="pcard-slot">' + esc(dc.slot) + '</span> ' + esc(dc.name) + '</div>';
+              var nm = (dc.player_id && !dc.me)
+                ? '<button type="button" class="pcard-dlink" data-pid="' + esc(dc.player_id) + '">' + esc(dc.name) + '</button>'
+                : esc(dc.name);
+              html += '<div class="pcard-depth' + (dc.me ? ' me' : '') + '"><span class="pcard-slot">' + esc(dc.slot) + '</span> ' + nm + '</div>';
             });
           }
           if ((d.weeks || []).length) {
@@ -219,7 +220,15 @@ Adj = projection adjusted for this week's opponent (INTs thrown, sacks allowed, 
           body.innerHTML = html;
         })
         .catch(function(){ body.innerHTML = '<p class="err">Could not load player data.</p>'; });
+  }
+  document.querySelectorAll('.plink').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      loadPlayer(btn.getAttribute('data-pid'));
     });
+  });
+  body.addEventListener('click', function(e){
+    var link = e.target.closest('.pcard-dlink');
+    if (link) loadPlayer(link.getAttribute('data-pid'));
   });
 })();
 </script>

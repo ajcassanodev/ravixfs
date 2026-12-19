@@ -1,6 +1,14 @@
 [
  {
   "date": "2026-12-19",
+  "version": "2026-12-19.3",
+  "title": "Depth chart names link to their player cards",
+  "notes": [
+   "Tap any name on a depth chart to open that player's card"
+  ]
+ },
+ {
+  "date": "2026-12-19",
   "version": "2026-12-19.2",
   "title": "Depth chart in the player card",
   "notes": [
